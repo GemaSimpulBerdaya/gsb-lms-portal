@@ -13,6 +13,7 @@
 
 import React from "react";
 import styles from "./RaportContent.module.css";
+import { formatSubjectLabel } from "@/utils/formatters";
 
 export type RaportMeeting = {
   week: number;
@@ -27,8 +28,14 @@ export type RaportMeeting = {
 export type UasSubjectScore = {
   subject: string;
   label: string;
+  title?: string;
   score: number;
   maxScore: number;
+  rubricItems?: Array<{
+    criterion: string;
+    score: number;
+    maxScore: number;
+  }>;
 };
 
 export type RaportStudent = {
@@ -120,8 +127,11 @@ const AVATAR_COLORS = [
   "#9b59b6",
   "#f1c40f",
   "#e67e22",
-  "#e74c3c",
+  "#b91c1c",
 ];
+
+// Warna huruf avatar (kontras >= 4.5:1). Default gelap; ungu pakai putih.
+const AVATAR_TEXT: Record<string, string> = { "#9b59b6": "#ffffff" };
 
 function pickColor(str: string) {
   let hash = 0;
@@ -170,6 +180,69 @@ function calculateTotalPoints(s: RaportStudent) {
   return kbmTotal + (s.uasScore || 0);
 }
 
+function UasRubricPage({
+  title,
+  components,
+}: {
+  title: string;
+  components: UasSubjectScore[];
+}) {
+  return (
+    <div className={styles.page}>
+      <div className={styles.sectionHeader}>
+        <div className={styles.numberBadge}>06</div>
+        <h2 className={styles.greenTitle}>{title}</h2>
+      </div>
+      {components.length === 0 ? (
+        <div className={styles.introBox}>Belum ada data UAS.</div>
+      ) : (
+        components.map((component) => (
+          <div key={component.subject} style={{ marginBottom: "18px" }}>
+            <h3 style={{ color: "#065f46", margin: "0 0 8px" }}>
+              {formatSubjectLabel(component.label)}
+            </h3>
+            <table className={styles.table} style={{ fontSize: "12px" }}>
+              <thead>
+                <tr>
+                  <th>Rubrik Penilaian</th>
+                  <th style={{ textAlign: "center", width: "25%" }}>Nilai</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(component.rubricItems?.length ?? 0) > 0 ? (
+                  <>
+                    {component.rubricItems!.map((item, index) => (
+                      <tr key={`${component.subject}-${index}`}>
+                        <td>{item.criterion}</td>
+                        <td style={{ textAlign: "center" }}>
+                          {item.score} / {item.maxScore}
+                        </td>
+                      </tr>
+                    ))}
+                    <tr style={{ background: "#f0fdf4", fontWeight: 700 }}>
+                      <td>Total</td>
+                      <td style={{ textAlign: "center" }}>
+                        {component.score} / {component.maxScore}
+                      </td>
+                    </tr>
+                  </>
+                ) : (
+                  <tr style={{ background: "#f0fdf4", fontWeight: 700 }}>
+                    <td>{component.title || "Penilaian ringkas"}</td>
+                    <td style={{ textAlign: "center" }}>
+                      {component.score} / {component.maxScore}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        ))
+      )}
+    </div>
+  );
+}
+
 export default function RaportContent({ student, semester, clean = false }: Props) {
   const avatarColor = pickColor(student.name);
   const predicate = getPredicate(student.summary.finalScore);
@@ -190,6 +263,23 @@ export default function RaportContent({ student, semester, clean = false }: Prop
         (student.attendanceSummary.HADIR / student.attendanceSummary.total) * 100
       )
     : 0;
+
+  const uasKognitif = student.penilaian?.uasLiterasi?.kognitifTotal;
+  const uasAfektif = student.penilaian?.uasLiterasi?.afektifTotal;
+  const uasBing = student.penilaian?.uasBahasaInggrisTotal;
+
+  const kbmByWeek = new Map<number, { date: string; topic?: string }>();
+  (student.kbmDates || []).forEach((k) => {
+    if (!kbmByWeek.has(k.week)) {
+      kbmByWeek.set(k.week, { date: k.date, topic: k.topic });
+    }
+  });
+  const fmtDate = (d: string) => {
+    const dt = new Date(d);
+    if (isNaN(dt.getTime())) return "";
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${pad(dt.getDate())}/${pad(dt.getMonth() + 1)}/${dt.getFullYear()}`;
+  };
 
   return (
     <div
@@ -241,7 +331,10 @@ export default function RaportContent({ student, semester, clean = false }: Prop
         <div className={styles.introBox} style={{ textAlign: "center" }}>
           <div
             className={styles.profileAvatar}
-            style={{ background: avatarColor }}
+            style={{
+              background: avatarColor,
+              color: AVATAR_TEXT[avatarColor] || "#1e293b",
+            }}
           >
             {student.name.charAt(0)}
           </div>
@@ -341,7 +434,7 @@ export default function RaportContent({ student, semester, clean = false }: Prop
               fontStyle: "italic",
               fontSize: "13px",
               marginTop: "10px",
-              color: "#374151",
+              color: "#1e293b",
             }}
           >
             &ldquo;{predicate.desc}&rdquo;
@@ -364,16 +457,18 @@ export default function RaportContent({ student, semester, clean = false }: Prop
             </tr>
             <tr>
               <td style={{ paddingLeft: "26px" }}>
-                • Akumulasi Konsep Mingguan
+                • Kognitif · Konsep (Pemahaman)
               </td>
               <td style={{ textAlign: "center" }}>{kbmConcept}</td>
             </tr>
             <tr>
-              <td style={{ paddingLeft: "26px" }}>• Akumulasi Kuis Mingguan</td>
+              <td style={{ paddingLeft: "26px" }}>
+                • Kognitif · Kuis (Latihan Soal)
+              </td>
               <td style={{ textAlign: "center" }}>{kbmQuiz}</td>
             </tr>
             <tr>
-              <td style={{ paddingLeft: "26px" }}>• Akumulasi Adab & Sikap</td>
+              <td style={{ paddingLeft: "26px" }}>• Afektif (Sikap)</td>
               <td style={{ textAlign: "center" }}>{kbmAttitude}</td>
             </tr>
             <tr>
@@ -382,16 +477,43 @@ export default function RaportContent({ student, semester, clean = false }: Prop
               </td>
               <td style={{ textAlign: "center" }}></td>
             </tr>
-            <tr>
-              <td style={{ paddingLeft: "26px" }}>
-                • Ujian Akhir Semester (UAS)
-              </td>
-              <td style={{ textAlign: "center" }}>{student.uasScore || 0}</td>
-            </tr>
-            <tr style={{ background: "#fefce8", fontWeight: 900 }}>
-              <td>TOTAL POIN AKHIR</td>
-              <td style={{ textAlign: "center" }}>{totalPoints}</td>
-            </tr>
+            {uasKognitif || uasAfektif || uasBing ? (
+              <>
+                <tr>
+                  <td style={{ paddingLeft: "26px" }}>
+                    • Kognitif · UAS Literasi (Numerasi, Sains, B.Indo)
+                  </td>
+                  <td style={{ textAlign: "center" }}>
+                    {uasKognitif?.siswa ?? 0}
+                  </td>
+                </tr>
+                {student.faseConfig?.uasBInggris ? (
+                  <tr>
+                    <td style={{ paddingLeft: "26px" }}>
+                      • Kognitif · UAS B.Inggris
+                    </td>
+                    <td style={{ textAlign: "center" }}>
+                      {uasBing?.siswa ?? 0}
+                    </td>
+                  </tr>
+                ) : null}
+                <tr>
+                  <td style={{ paddingLeft: "26px" }}>
+                    • Afektif (Sikap) · UAS
+                  </td>
+                  <td style={{ textAlign: "center" }}>
+                    {uasAfektif?.siswa ?? 0}
+                  </td>
+                </tr>
+              </>
+            ) : (
+              <tr>
+                <td style={{ paddingLeft: "26px" }}>
+                  • Ujian Akhir Semester (UAS)
+                </td>
+                <td style={{ textAlign: "center" }}>{student.uasScore || 0}</td>
+              </tr>
+            )}
           </tbody>
         </table>
 
@@ -434,7 +556,7 @@ export default function RaportContent({ student, semester, clean = false }: Prop
         <table className={styles.table}>
           <thead>
             <tr>
-              <th>Status Presensi</th>
+              <th>Keterangan</th>
               <th style={{ textAlign: "center", width: "30%" }}>Jumlah</th>
             </tr>
           </thead>
@@ -468,7 +590,7 @@ export default function RaportContent({ student, semester, clean = false }: Prop
 
         <div className={styles.blueBubble}>
           <p>
-            <strong>Rekomendasi Kehadiran:</strong>
+            <strong>Catatan Presensi:</strong>
           </p>
           <p>
             {student.attendanceSummary.total > 0 &&
@@ -486,16 +608,17 @@ export default function RaportContent({ student, semester, clean = false }: Prop
       <div className={styles.page}>
         <div className={styles.sectionHeader}>
           <div className={styles.numberBadge}>05</div>
-          <h2 className={styles.greenTitle}>Lampiran: Detail Mingguan</h2>
+          <h2 className={styles.greenTitle}>Lampiran: Rincian Penilaian</h2>
         </div>
         <p
           style={{
             fontSize: "13px",
-            color: "#64748b",
+            color: "#1e293b",
             marginBottom: "14px",
           }}
         >
-          Berikut adalah rincian penilaian yang diperoleh setiap pekannya:
+          Rincian poin Kognitif (Konsep &amp; Kuis) dan Afektif (Sikap) untuk
+          setiap kelas:
         </p>
 
         {/* Kalau ada raw meetings (>1 pertemuan/minggu), tampilkan per
@@ -506,11 +629,23 @@ export default function RaportContent({ student, semester, clean = false }: Prop
         <table className={styles.table} style={{ fontSize: "12px" }}>
           <thead>
             <tr>
-              <th style={{ width: "80px" }}>Minggu</th>
-              <th>Materi / Aktivitas</th>
-              <th style={{ textAlign: "center", width: "70px" }}>Konsep</th>
-              <th style={{ textAlign: "center", width: "70px" }}>Kuis</th>
-              <th style={{ textAlign: "center", width: "70px" }}>Adab</th>
+              <th style={{ width: "90px" }}>Tanggal</th>
+              <th>Mata Pelajaran</th>
+              <th style={{ textAlign: "center", width: "88px" }}>
+                Kognitif
+                <br />
+                (Konsep)
+              </th>
+              <th style={{ textAlign: "center", width: "88px" }}>
+                Kognitif
+                <br />
+                (Kuis)
+              </th>
+              <th style={{ textAlign: "center", width: "88px" }}>
+                Afektif
+                <br />
+                (Sikap)
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -524,14 +659,16 @@ export default function RaportContent({ student, semester, clean = false }: Prop
                 return (
                   <tr key={`${m.week}-${m.meetingIndex}`}>
                     <td>
-                      Minggu {m.week}
+                      {kbmByWeek.get(m.week)?.date
+                        ? fmtDate(kbmByWeek.get(m.week)!.date)
+                        : `Minggu ${m.week}`}
                       {totalInWeek > 1 ? (
                         <>
                           <br />
                           <span
                             style={{
                               fontSize: "10px",
-                              color: "#64748b",
+                              color: "#1e293b",
                               fontWeight: 600,
                             }}
                           >
@@ -540,7 +677,11 @@ export default function RaportContent({ student, semester, clean = false }: Prop
                         </>
                       ) : null}
                     </td>
-                    <td>{m.title || `Pertemuan ke-${m.week}`}</td>
+                    <td>
+                      {kbmByWeek.get(m.week)?.topic ||
+                        m.title ||
+                        `Pertemuan ke-${m.week}`}
+                    </td>
                     <td
                       style={{
                         textAlign: "center",
@@ -577,8 +718,16 @@ export default function RaportContent({ student, semester, clean = false }: Prop
                 if (!wg) return null;
                 return (
                   <tr key={w}>
-                    <td>Minggu {w}</td>
-                    <td>{wg.title || `Pertemuan ke-${w}`}</td>
+                    <td>
+                      {kbmByWeek.get(w)?.date
+                        ? fmtDate(kbmByWeek.get(w)!.date)
+                        : `Minggu ${w}`}
+                    </td>
+                    <td>
+                      {kbmByWeek.get(w)?.topic ||
+                        wg.title ||
+                        `Pertemuan ke-${w}`}
+                    </td>
                     <td
                       style={{
                         textAlign: "center",
@@ -618,7 +767,7 @@ export default function RaportContent({ student, semester, clean = false }: Prop
                     style={{
                       textAlign: "center",
                       padding: "30px",
-                      color: "#94a3b8",
+                      color: "#1e293b",
                     }}
                   >
                     Belum ada data penilaian mingguan.
@@ -641,7 +790,7 @@ export default function RaportContent({ student, semester, clean = false }: Prop
           <p
             style={{
               fontSize: "12px",
-              color: "#94a3b8",
+              color: "#1e293b",
               marginTop: "4px",
             }}
           >
@@ -649,6 +798,13 @@ export default function RaportContent({ student, semester, clean = false }: Prop
           </p>
         </div>
       </div>
+
+      {student.faseConfig?.uasBInggris && (
+        <UasRubricPage
+          title="Rubrik UAS Bahasa Inggris"
+          components={student.penilaian?.uasBahasaInggris ?? []}
+        />
+      )}
     </div>
   );
 }

@@ -169,3 +169,22 @@ export const formatSubjectLabel = (
 export const formatFaseLabel = (fase: string): string => {
   return (fase || "").trim() || "-";
 };
+
+export const FASE_ORDER = [
+  "FASE PELITA",
+  "FASE TUNAS & PUCUK",
+  "FASE A",
+  "FASE B",
+  "FASE C",
+  "FASE D",
+  "FASE E",
+] as const;
+
+export const compareFase = (a: string, b: string): number => {
+  const ai = FASE_ORDER.indexOf(a as (typeof FASE_ORDER)[number]);
+  const bi = FASE_ORDER.indexOf(b as (typeof FASE_ORDER)[number]);
+  if (ai !== -1 && bi !== -1) return ai - bi;
+  if (ai !== -1) return -1;
+  if (bi !== -1) return 1;
+  return a.localeCompare(b);
+};

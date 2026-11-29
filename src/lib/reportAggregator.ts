@@ -17,6 +17,7 @@ import { Schedule } from "@/models/Schedule";
 import { Settings } from "@/models/Settings";
 import StudentPortfolio, { IStudentPortfolio } from "@/models/StudentPortfolio";
 import { Report } from "@/models/Report";
+import { MateriAjar } from "@/models/MateriAjar";
 import type { Types } from "mongoose";
 import { escapeRegex } from "@/lib/regex";
 import {
@@ -95,6 +96,14 @@ interface IReport {
   semester?: string;
 }
 
+interface IMateriAjar {
+  fase?: string;
+  subject?: string;
+  month?: number | null;
+  fileUrl: string;
+  semester: string;
+}
+
 export type AggregateFilter = {
   semester: string;
   region?: string | null;
@@ -137,7 +146,7 @@ export async function aggregateReports(
   const students = await Student.find(studentFilter).sort({ name: 1 }).lean<IStudent[]>();
   const studentIds = students.map((s) => s._id);
 
-  const [grades, attendance, schedules, portfolio, reports] = await Promise.all([
+  const [grades, attendance, schedules, portfolio, reports, materiAjar] = await Promise.all([
     NilaiOffline.find({ studentId: { $in: studentIds }, semester }).lean<INilaiOffline[]>(),
     Attendance.find({ studentId: { $in: studentIds }, semester }).lean<IAttendance[]>(),
     Schedule.find({ semester }).lean<ISchedule[]>(),
@@ -147,6 +156,7 @@ export async function aggregateReports(
     // Dokumentasi KBM (foto kelas) — scope per region+fase+semester.
     // Filter di JS karena field optional & casing bisa beda di legacy data.
     Report.find({ semester }).sort({ date: 1, createdAt: 1 }).lean<IReport[]>(),
+    MateriAjar.find({ semester }).lean<IMateriAjar[]>(),
   ]);
 
   const scheduleMap = new Map<string, ISchedule>();
@@ -156,6 +166,36 @@ export async function aggregateReports(
       s
     );
   }
+
+  // Lookup link materi dari MateriAjar (file PPT/PDF per fase+bulan+topik).
+  // `kbmDates[].materialLink` di jadwal sering kosong — derive dari materi_ajar
+  // supaya kolom "Link Materi" rapor keisi tanpa isi data manual per jadwal.
+  // ponytail: dimensi learningLocation di-skip (cocokkan fase+bulan+topik saja);
+  // tambah kalau dua lokasi pakai label topik yang sama tapi file berbeda.
+  const normTopic = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
+  const materiList = materiAjar
+    .map((m) => ({
+      fase: (m.fase || "").trim().toLowerCase(),
+      month: m.month ?? 0,
+      subject: normTopic(m.subject || ""),
+      fileUrl: m.fileUrl,
+    }))
+    .filter((m) => m.fase && m.subject && m.fileUrl);
+
+  const findMaterialFile = (
+    fase: string,
+    month: number,
+    topic: string
+  ): string | undefined => {
+    const f = (fase || "").trim().toLowerCase();
+    const t = normTopic(topic || "");
+    if (!f || !month || !t) return undefined;
+    for (const m of materiList) {
+      if (m.fase !== f || m.month !== month) continue;
+      if (t.startsWith(m.subject) || m.subject.startsWith(t)) return m.fileUrl;
+    }
+    return undefined;
+  };
 
   const findFaseConfig = (faseStr: string): FaseConfig | null => {
     if (!faseStr) return null;
@@ -388,7 +428,15 @@ export async function aggregateReports(
 
     const schedKey = `${(student.region || "").toLowerCase()}|${(student.fase || "").toLowerCase()}`;
     const sched = scheduleMap.get(schedKey);
-    const kbmDates = sched?.kbmDates || [];
+    const kbmDates = (sched?.kbmDates || []).map((k) => {
+      if (k.materialLink) return k;
+      const date = k.date instanceof Date ? k.date : new Date(k.date);
+      const month = !Number.isNaN(date.getTime()) ? date.getMonth() + 1 : 0;
+      const derived = month
+        ? findMaterialFile(student.fase || "", month, k.topic || "")
+        : undefined;
+      return derived ? { ...k, materialLink: derived } : k;
+    });
 
     return {
       _id: String(student._id),

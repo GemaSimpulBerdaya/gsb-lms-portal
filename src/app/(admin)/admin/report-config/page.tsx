@@ -147,9 +147,9 @@ export default function ReportConfigPage() {
   return (
     <div className={styles.container}>
       <header className={styles.header}>
-        <h1 className={styles.title}>Nilai & Rapor</h1>
+        <h1 className={styles.title}>Rapor</h1>
         <p className={styles.subtitle}>
-          Atur komponen penilaian per fase, threshold predikat, dan narasi. Berlaku global untuk seluruh siswa.
+          Atur rubrik UAS per fase serta predikat dan narasi rapor.
         </p>
       </header>
 
@@ -158,13 +158,13 @@ export default function ReportConfigPage() {
           className={`${styles.tabBtn} ${tab === "fase" ? styles.tabActive : ""}`}
           onClick={() => setTab("fase")}
         >
-          Pembelajaran
+          Rubrik Penilaian
         </button>
         <button
           className={`${styles.tabBtn} ${tab === "rubric" ? styles.tabActive : ""}`}
           onClick={() => setTab("rubric")}
         >
-          Nilai & Rapor
+          Predikat & Narasi
         </button>
       </div>
 
@@ -262,16 +262,6 @@ function FaseConfigEditor({
 
   return (
     <>
-      <div className={styles.learningNotice}>
-        Tambah/hapus/rename fase dilakukan di{" "}
-        <a
-          href="/admin/semesters?tab=lokasi-belajar"
-        >
-          Lokasi Belajar & Fase
-        </a>
-        . Halaman ini fokus untuk mengatur komponen UAS, KBM, dan label jenjang per fase.
-      </div>
-
       <div className={`${styles.toolbar} ${styles.learningToolbar}`}>
         <div className={styles.fasePicker}>
           <span className={styles.fieldLabel}>Fase Aktif</span>
@@ -440,8 +430,43 @@ function ComponentListEditor({
     onChange(next);
   };
   const add = () => {
-    onChange([...list, { subject: "", label: "", maxScore: 0 }]);
+    onChange([...list, {
+      subject: "",
+      label: "",
+      maxScore: 0,
+      scoringMode: "DIRECT_SCORE",
+      criteria: [],
+      scaleLabels: ["Tidak memenuhi indikator", "Memenuhi 1 dari 4 indikator", "Memenuhi 2 dari 4 indikator", "Memenuhi 3 dari 4 indikator", "Memenuhi 4 dari 4 indikator"],
+    }]);
   };
+
+  const updateCriteria = (idx: number, criteria: NonNullable<UasComponent["criteria"]>) => {
+    update(idx, { criteria });
+  };
+
+  const addCriterion = (idx: number) => {
+    const criteria = list[idx].criteria ?? [];
+    if (list[idx].scoringMode === "CHECKLIST_0_4" && criteria.length >= 4) return;
+    updateCriteria(idx, [...criteria, { key: `indikator_${Date.now()}`, label: "", order: criteria.length + 1, active: true }]);
+  };
+
+  const removeCriterion = (idx: number, criterionIndex: number) => {
+    updateCriteria(idx, (list[idx].criteria ?? []).filter((_, i) => i !== criterionIndex));
+  };
+
+  const updateScaleLabel = (idx: number, scale: number, label: string) => {
+    const current = list[idx].scaleLabels ?? [
+      "Tidak memenuhi indikator",
+      "Memenuhi 1 dari 4 indikator",
+      "Memenuhi 2 dari 4 indikator",
+      "Memenuhi 3 dari 4 indikator",
+      "Memenuhi 4 dari 4 indikator",
+    ];
+    const scaleLabels = [...current] as [string, string, string, string, string];
+    scaleLabels[scale] = label;
+    update(idx, { scaleLabels });
+  };
+
   const remove = (idx: number) => {
     onChange(list.filter((_, i) => i !== idx));
   };
@@ -462,7 +487,8 @@ function ComponentListEditor({
             <span />
           </div>
           {list.map((c, i) => (
-            <div key={i} className={styles.componentRow}>
+            <div key={i} style={{ borderBottom: "1px solid #e2e8f0", paddingBottom: 12, marginBottom: 12 }}>
+            <div className={styles.componentRow}>
               <span className={styles.componentIndex}>{i + 1}</span>
               <input
                 className={styles.input}
@@ -495,6 +521,54 @@ function ComponentListEditor({
                   <line x1="18" y1="6" x2="6" y2="18" />
                 </svg>
               </button>
+            </div>
+            <div style={{ marginLeft: 32, marginTop: 12 }}>
+              <div style={{ display: "flex", gap: 12, alignItems: "center", marginBottom: 10 }}>
+                <label className={styles.fieldLabel} htmlFor={`scoring-mode-${i}`}>Mode Input Nilai</label>
+                <select
+                  id={`scoring-mode-${i}`}
+                  className={styles.input}
+                  style={{ maxWidth: 220 }}
+                  value={c.scoringMode ?? "DIRECT_SCORE"}
+                  onChange={(e) => update(i, { scoringMode: e.target.value as UasComponent["scoringMode"] })}
+                >
+                  <option value="DIRECT_SCORE">Skor total</option>
+                  <option value="CHECKLIST_0_4">Checklist 0–4</option>
+                </select>
+              </div>
+              <div className={styles.fieldLabel}>
+                Indikator rubrik {c.scoringMode === "CHECKLIST_0_4" ? "(wajib 4 untuk checklist)" : "(opsional untuk referensi admin)"}
+              </div>
+              {(c.criteria ?? []).map((criterion, criterionIndex) => (
+                <div key={criterion.key} style={{ display: "flex", gap: 8, marginTop: 6 }}>
+                  <input
+                    className={styles.input}
+                    value={criterion.label}
+                    placeholder="Contoh: Memperhatikan penjelasan dengan antusias"
+                    onChange={(e) => updateCriteria(i, (c.criteria ?? []).map((item, index) => index === criterionIndex ? { ...item, label: e.target.value } : item))}
+                  />
+                  <button type="button" className={styles.removeBtn} onClick={() => removeCriterion(i, criterionIndex)} aria-label="Hapus indikator">×</button>
+                </div>
+              ))}
+              <button type="button" className={styles.addRowBtn} disabled={c.scoringMode === "CHECKLIST_0_4" && (c.criteria?.length ?? 0) >= 4} onClick={() => addCriterion(i)}>+ Tambah Indikator</button>
+              {c.scoringMode === "CHECKLIST_0_4" && (c.criteria?.length ?? 0) !== 4 && (
+                <p role="alert" style={{ color: "#b91c1c", fontSize: 12 }}>Checklist perlu tepat 4 indikator berisi teks. Simpan akan ditolak sampai lengkap.</p>
+              )}
+              {c.scoringMode === "CHECKLIST_0_4" && (
+                <div style={{ marginTop: 10 }}>
+                  <div className={styles.fieldLabel}>Label skala 0–4</div>
+                  {[0, 1, 2, 3, 4].map((scale) => {
+                    const labels = c.scaleLabels ?? ["Tidak memenuhi indikator", "Memenuhi 1 dari 4 indikator", "Memenuhi 2 dari 4 indikator", "Memenuhi 3 dari 4 indikator", "Memenuhi 4 dari 4 indikator"];
+                    return (
+                      <div key={scale} style={{ display: "flex", gap: 8, marginTop: 6, alignItems: "center" }}>
+                        <strong style={{ width: 18 }}>{scale}</strong>
+                        <input className={styles.input} value={labels[scale]} onChange={(e) => updateScaleLabel(i, scale, e.target.value)} />
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
             </div>
           ))}
         </>

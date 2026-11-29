@@ -12,6 +12,7 @@ interface ModalProps {
   children: React.ReactNode;
   footer?: React.ReactNode;
   maxWidth?: string;
+  variant?: "default" | "evaluation";
 }
 
 export default function Modal({
@@ -21,6 +22,7 @@ export default function Modal({
   children,
   footer,
   maxWidth = "520px",
+  variant = "default",
 }: ModalProps) {
   const mounted = useMounted();
 
@@ -40,7 +42,7 @@ export default function Modal({
   const modalContent = (
     <div className={styles.overlay} onClick={onClose}>
       <div 
-        className={styles.modal} 
+        className={`${styles.modal} ${variant === "evaluation" ? styles.evaluation : ""}`}
         style={{ maxWidth }} 
         onClick={(e) => e.stopPropagation()}
       >

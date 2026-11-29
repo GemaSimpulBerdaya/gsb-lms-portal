@@ -117,15 +117,15 @@
 .brandSubtitle {
   font-size: 15px;
   font-weight: 600;
-  color: #64748b;
+  color: #2c3e50;
   margin: 6px 0 0;
 }
 
 .studentInfoCard {
   background: white;
-  padding: 20px;
+  padding: 28px 24px;
   width: 80%;
-  margin: 14px 0;
+  margin: 20px 0;
   border: 1px solid #e2e8f0;
   border-radius: 8px;
   position: relative;
@@ -135,13 +135,15 @@
   font-size: 30px;
   font-weight: 900;
   color: #1e293b;
-  margin: 0 0 6px;
+  margin: 0 0 18px;
+  line-height: 1.2;
 }
 
 .studentMeta {
   font-size: 16px;
-  color: #64748b;
+  color: #1e293b;
   margin: 0;
+  letter-spacing: 0.3px;
 }
 
 .coverFooter {
@@ -150,7 +152,7 @@
   border-radius: 50px;
   border: 2px solid #f1f5f9;
   font-weight: 700;
-  color: #475569;
+  color: #2c3e50;
   font-size: 13px;
 }
 
@@ -165,7 +167,7 @@
 
 .numberBadge {
   background: #fca5a5;
-  color: white;
+  color: #7f1d1d;
   width: 54px;
   height: 54px;
   display: flex;
@@ -193,8 +195,8 @@
 
 /* ─── Boxes & tables ────────────────────────────────────────────────────── */
 .introText {
-  line-height: 1.65;
-  color: #334155;
+  line-height: 1.5;
+  color: #1e293b;
   text-align: justify;
   font-size: 13.5px;
 }
@@ -251,7 +253,7 @@
 
 .profileLabel {
   font-weight: 700;
-  color: #64748b;
+  color: #065f46;
   font-size: 13px;
 }
 
@@ -311,7 +313,7 @@
 }
 .statLabel {
   font-size: 13px;
-  color: #64748b;
+  color: #1e293b;
   margin: 0 0 6px;
 }
 .statValue {
@@ -324,7 +326,7 @@
   color: #2563eb;
 }
 .statValueSlate {
-  color: #64748b;
+  color: #065f46;
 }
 
 .watermark {
