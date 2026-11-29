@@ -747,6 +747,7 @@ function InputNilaiContent() {
                       {formatSubjectLabel(opt.label, { stripPrefix: true })}
                     </th>
                   ))}
+                  <th style={{ minWidth: '100px' }}>Total</th>
                   <th style={{ minWidth: '180px' }}>Catatan</th>
                   <th style={{ minWidth: '120px' }}>Status</th>
                   <th style={{ textAlign: "right", minWidth: '120px' }}>Aksi</th>
@@ -759,6 +760,8 @@ function InputNilaiContent() {
                   for (const g of studentGrades) if (g.subject) gradeBySubject[g.subject] = g;
                   
                   const filledCount = uasSubjectOptions.filter(opt => typeof gradeBySubject[opt.value]?.score === "number").length;
+                  const totalScore = uasSubjectOptions.reduce((sum, opt) => sum + (gradeBySubject[opt.value]?.score ?? 0), 0);
+                  const totalMax = uasSubjectOptions.reduce((sum, opt) => sum + (gradeBySubject[opt.value]?.maxScore ?? opt.defaultMax), 0);
 
                   return (
                     <tr key={student._id}>
@@ -786,6 +789,11 @@ function InputNilaiContent() {
                             </td>
                           );
                         })}
+                        <td>
+                          <span className={`${styles.uasScoreChip} ${getScoreColor(totalScore, totalMax)}`}>
+                            {totalScore.toLocaleString("id-ID", { maximumFractionDigits: 2 })}/{totalMax.toLocaleString("id-ID", { maximumFractionDigits: 2 })}
+                          </span>
+                        </td>
                         <td>
                           {(() => {
                             const noteGrade = studentGrades.find(g => g.notes && g.notes.trim());
