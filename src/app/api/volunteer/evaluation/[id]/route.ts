@@ -125,7 +125,11 @@ export const PUT = withVolunteer<RouteParams>(async (request, session, { params 
       { status: 400 }
     );
   }
-  if (type !== "TUGAS" && parsedScore === null) {
+  // Skor UAS CHECKLIST_0_4 dihitung ulang server-side dari rubricItems, jadi
+  // nilai numerik dari record lama (mis. 100 dari era maxScore 100) tidak boleh
+  // ditolak di sini — validasi numeric UAS ditunda ke setelah komponen fase
+  // diketahui (hanya DIRECT_SCORE yang ditolak).
+  if (type !== "TUGAS" && type !== "UAS" && parsedScore === null) {
     return NextResponse.json({ error: `Nilai harus 0-${scoreLimit}` }, { status: 400 });
   }
 
@@ -151,6 +155,9 @@ export const PUT = withVolunteer<RouteParams>(async (request, session, { params 
       } catch (error) {
         return NextResponse.json({ error: error instanceof Error ? error.message : "Rubrik UAS tidak valid" }, { status: 400 });
       }
+    } else if (parsedScore === null) {
+      // DIRECT_SCORE (atau subject tak terdaftar): tetap wajib skor numeric valid.
+      return NextResponse.json({ error: `Nilai harus 0-${scoreLimit}` }, { status: 400 });
     }
   }
 

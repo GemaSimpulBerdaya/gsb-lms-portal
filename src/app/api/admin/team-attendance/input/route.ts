@@ -8,6 +8,7 @@ import {
   type TeamMemberRole,
 } from "@/models/TeamAccount";
 import { Volunteer } from "@/models/Volunteer";
+import { mapAssignmentRolesToTeamMemberRole } from "@/lib/volunteerRegistryImportMapping";
 import { Schedule } from "@/models/Schedule";
 import {
   TeamAttendance,
@@ -61,18 +62,31 @@ async function getContext(scheduleId: string, week: number) {
   const allMembers =
     (
       team as {
-        members?: { volunteerId: unknown; role: TeamMemberRole; joinedAt?: Date }[];
+        members?: { volunteerId: unknown; role?: TeamMemberRole; joinedAt?: Date }[];
       }
     ).members ?? [];
   const scheduledIds = new Set((kbm.petugas ?? []).map(String));
+  const memberById = new Map(allMembers.map((member) => [String(member.volunteerId), member]));
   const rawMembers = scheduledIds.size
-    ? allMembers.filter((member) => scheduledIds.has(String(member.volunteerId)))
+    ? [...scheduledIds].map((volunteerId) =>
+        memberById.get(volunteerId) ?? {
+          volunteerId,
+        },
+      )
     : allMembers;
   const volunteerIds = rawMembers.map((member) => String(member.volunteerId));
   const volunteers = await Volunteer.find({ _id: { $in: volunteerIds } })
-    .select({ name: 1 })
+    .select({ name: 1, assignmentRole: 1, assignmentRoles: 1 })
     .lean();
   const names = new Map(volunteers.map((item) => [String(item._id), item.name]));
+  const roles = new Map(
+    volunteers.map((item) => [
+      String(item._id),
+      mapAssignmentRolesToTeamMemberRole(
+        item.assignmentRoles?.length ? item.assignmentRoles : item.assignmentRole,
+      ),
+    ]),
+  );
 
   return {
     schedule,
@@ -80,7 +94,10 @@ async function getContext(scheduleId: string, week: number) {
     teamAccountId,
     members: rawMembers.map((member) => ({
       volunteerId: String(member.volunteerId),
-      role: normalizeTeamMemberRole(member.role) ?? "FASILITATOR",
+      role:
+        normalizeTeamMemberRole(member.role) ??
+        roles.get(String(member.volunteerId)) ??
+        "FASILITATOR",
       joinedAt: member.joinedAt,
       name: names.get(String(member.volunteerId)) ?? "(tanpa nama)",
     })),

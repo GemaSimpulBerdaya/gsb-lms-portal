@@ -18,7 +18,7 @@ type CachedRaportPdf = {
 };
 
 const PDF_CACHE_LIMIT = 8;
-const PDF_TEMPLATE_VERSION = "2";
+const PDF_TEMPLATE_VERSION = "3";
 
 function safeDownloadName(value: string) {
   return value.replace(/[^a-zA-Z0-9_\-]+/g, "_").replace(/^_+|_+$/g, "") || "rapor";

@@ -128,9 +128,13 @@ const getRandomColor = (str: string) => {
   return colors[Math.abs(hash) % colors.length];
 };
 
-const getScoreColor = (score: number) => {
-  if (score >= 85) return styles.scoreHigh;
-  if (score >= 70) return styles.scoreMid;
+const getScoreColor = (score: number, maxScore = 100) => {
+  // UAS berbobot punya maxScore != 100 (mis. 30/35) — threshold warna harus
+  // relatif ke maxScore, bukan angka absolut 85/70.
+  const max = maxScore > 0 ? maxScore : 100;
+  const pct = (score / max) * 100;
+  if (pct >= 85) return styles.scoreHigh;
+  if (pct >= 70) return styles.scoreMid;
   return styles.scoreLow;
 };
 
@@ -299,7 +303,7 @@ function InputNilaiContent() {
     }
     if (selectedType === "UAS_BING") {
       if (currentFase && currentFase.uasBInggris) {
-        return [{ value: "BING", label: "UAS Bahasa Inggris (Total)", defaultMax: currentFase.uasBInggris.maxScore }];
+        return [{ value: "BING", label: "UAS Bahasa Inggris", defaultMax: currentFase.uasBInggris.maxScore }];
       }
       return FALLBACK_UAS_BING;
     }
@@ -777,7 +781,7 @@ function InputNilaiContent() {
                           return (
                             <td key={opt.value}>
                               {g ? (
-                                <span className={`${styles.uasScoreChip} ${getScoreColor(g.score)}`}>{g.score}</span>
+                                <span className={`${styles.uasScoreChip} ${getScoreColor(g.score, g.maxScore || opt.defaultMax)}`}>{g.score}</span>
                               ) : <span className={styles.emptyDash}>—</span>}
                             </td>
                           );
@@ -964,7 +968,7 @@ function InputNilaiContent() {
       </div>
 
       {formOpen && activeStudent && (
-        <Modal isOpen={formOpen} onClose={() => setFormOpen(false)} title={editId ? "Edit Penilaian" : "Input Penilaian"} footer={
+        <Modal isOpen={formOpen} onClose={() => setFormOpen(false)} maxWidth="760px" variant="evaluation" title={editId ? "Edit Penilaian" : "Input Penilaian"} footer={
           <>
             <button className={styles.btnSecondary} onClick={() => setFormOpen(false)}>Batal</button>
             <button className={styles.btnPrimary} onClick={handleSave} disabled={submitting || inputLocked}>
@@ -1040,11 +1044,11 @@ function InputNilaiContent() {
                       <div><div className={styles.scoreName}>{formatSubjectLabel(opt.label)}</div></div>
                     </div>
                     {opt.scoringMode === "CHECKLIST_0_4" && opt.criteria?.length ? (
-                      <div style={{ width: "100%", marginTop: 8 }}>
+                      <div className={styles.uasCriteria}>
                         {opt.criteria.filter((criterion) => criterion.active !== false).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)).map((criterion) => {
                           const selected = (formUasCriteria[opt.value] ?? []).includes(criterion.key);
                           return (
-                            <label key={criterion.key} style={{ display: "flex", gap: 8, alignItems: "flex-start", margin: "8px 0", fontSize: 13, lineHeight: 1.35 }}>
+                            <label key={criterion.key} className={styles.uasCriterion}>
                               <input
                                 type="checkbox"
                                 checked={selected}
@@ -1058,7 +1062,7 @@ function InputNilaiContent() {
                             </label>
                           );
                         })}
-                        <div style={{ fontSize: 12, color: "#64748b", marginTop: 8 }}>
+                        <div className={styles.uasSummary}>
                           Terpenuhi: {(formUasCriteria[opt.value] ?? []).length}/4 · Skala {(formUasCriteria[opt.value] ?? []).length} · {opt.scaleLabels?.[(formUasCriteria[opt.value] ?? []).length] ?? `Memenuhi ${(formUasCriteria[opt.value] ?? []).length} dari 4 indikator`} · Nilai {(((formUasCriteria[opt.value] ?? []).length / 4) * (opt.defaultMax || 100)).toLocaleString("id-ID", { maximumFractionDigits: 2 })}/{opt.defaultMax || 100}
                         </div>
                       </div>

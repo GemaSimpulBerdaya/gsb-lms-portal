@@ -2,21 +2,21 @@
  * Template PDF rapor GSB — sumber tunggal untuk preview, unduhan individual,
  * dan arsip rapor kolektif.
  *
- * Struktur (lihat SYSTEM_FLOW.md §9.1):
+ * Struktur:
  *  - Cover
  *  - Profil Siswa
- *  - Daftar Isi
- *  - Quote Ki Hajar Dewantara
- *  - Bagian 01: Pengantar
- *  - Bagian 02: Penilaian KBM & UAS (+ narasi + rekomendasi)
- *  - Bagian 03: Kehadiran
- *  - Bagian 04: Lampiran 1-6
+ *  - Pengantar
+ *  - Penilaian Belajar (total poin di-highlight sekali, di atas tabel)
+ *  - Kehadiran
+ *  - Lampiran: Rincian Penilaian
+ *  - Narasi & Rekomendasi
+ *  - Lampiran 1–6
  *
  * Data masuk sebagai `ReportPayload` (lihat `./reportTypes.ts`).
  * Styling ada di `./reportStyles.ts` memakai StyleSheet `@react-pdf/renderer`.
  *
- * Bahasa visual mengikuti desain rapor: kertas grid, judul pill hijau, badge
- * semester kuning, dan kartu-kartu membulat.
+ * Skala font: prosa 13, body 12, tabel 11.5, caption/footer 10. Tanpa teks
+ * abu-abu (tidak inklusif).
  */
 
 import React from "react";
@@ -30,20 +30,24 @@ import {
   Svg,
   Path,
 } from "@react-pdf/renderer";
-import type { ReportPayload, UasComponent } from "./reportTypes";
+import type { KbmDate, Meeting, ReportPayload, UasComponent } from "./reportTypes";
 import { COLOR, styles } from "./reportStyles";
 import { formatSubjectLabel } from "@/utils/formatters";
 
 const LOGO_PATH = `${process.cwd()}/public/logo-gsb.png`;
+const BRAND = "Yayasan Gema Simpul Berdaya (GSB)";
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
+const pad2 = (n: number) => String(n).padStart(2, "0");
+
+/** dd/mm/yyyy — dipakai konsisten di semua tabel lampiran. */
 const fmtDateShort = (d: string | Date | null | undefined): string => {
   if (!d) return "—";
   try {
     const date = typeof d === "string" ? new Date(d) : d;
     if (isNaN(date.getTime())) return String(d);
-    return `${date.getDate()}/${date.getMonth() + 1}/${date.getFullYear()}`;
+    return `${pad2(date.getDate())}/${pad2(date.getMonth() + 1)}/${date.getFullYear()}`;
   } catch {
     return String(d);
   }
@@ -71,14 +75,54 @@ const dateKey = (d: string | Date | null | undefined): string => {
   }
 };
 
-const AVATAR_COLORS = ["#2ECC71", "#3498DB", "#9B59B6", "#F1C40F", "#E67E22", "#E74C3C"];
+/** Poin tanpa artefak float: 92.5 tetap "92.5", 2683 tetap "2683". */
+const fmtPoin = (n: number) => String(Math.round(n * 100) / 100);
 
-const pickAvatarColor = (name: string) => {
+const BULAN = [
+  "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+  "Juli", "Agustus", "September", "Oktober", "November", "Desember",
+];
+
+/** "Depok, 12 April 2009"; kosong bila tidak ada data. */
+const fmtTanggalLahir = (
+  place: string,
+  d: string | Date | null | undefined,
+): string => {
+  let date: Date | null = null;
+  if (d) {
+    const parsed = typeof d === "string" ? new Date(d) : d;
+    if (!isNaN(parsed.getTime())) date = parsed;
+  }
+  return [place, date ? `${date.getDate()} ${BULAN[date.getMonth()]} ${date.getFullYear()}` : ""]
+    .filter(Boolean)
+    .join(", ") || "—";
+};
+
+// Pasangan [background, warna huruf] dengan kontras ≥ 4.5:1.
+// (Putih di atas kuning/hijau hanya 1.7–2.1:1 — tidak dipakai.)
+const AVATAR_COLORS: Array<[string, string]> = [
+  ["#2ECC71", COLOR.text],
+  ["#3498DB", COLOR.text],
+  ["#9B59B6", "#FFFFFF"],
+  ["#F1C40F", COLOR.text],
+  ["#E67E22", COLOR.text],
+  ["#B91C1C", "#FFFFFF"],
+];
+
+const pickAvatar = (name: string): [string, string] => {
   let hash = 0;
   for (let index = 0; index < name.length; index += 1) {
     hash = name.charCodeAt(index) + ((hash << 5) - hash);
   }
   return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length];
+};
+
+const STATUS_LABEL: Record<string, string> = {
+  HADIR: "Hadir",
+  IZIN: "Izin",
+  SAKIT: "Sakit",
+  ALFA: "Alfa",
+  ASINKRONUS: "Asinkronus",
 };
 
 // ── Komponen-komponen halaman ──────────────────────────────────────────────
@@ -162,36 +206,7 @@ function CoverPage({ data }: { data: ReportPayload }) {
           <Text style={styles.coverName}>{data.name}</Text>
           <Text style={styles.coverFase}>{faseLabel} · {data.region || "—"}</Text>
         </View>
-        <Text style={styles.coverFooter}>Komunitas Gerakan Suka Baca (GSB)</Text>
-      </View>
-    </Page>
-  );
-}
-
-function ProfilePage({ data }: { data: ReportPayload }) {
-  return (
-    <Page size="A4" style={styles.page}>
-      <GridBackground />
-      <SectionHeader number="01" title="Profil Siswa" />
-
-      <View style={styles.profileCard}>
-        <View style={[styles.profileAvatar, { backgroundColor: pickAvatarColor(data.name) }]}>
-          <Text style={styles.profileAvatarText}>{data.name.charAt(0).toUpperCase()}</Text>
-        </View>
-        <View style={styles.profileRows}>
-          <Row label="Nama Lengkap" value={data.name} />
-          <Row label="Orang Tua / Wali" value={data.parentName || "—"} />
-          <Row label="Jenjang / Fase" value={data.fase || "—"} />
-          <Row label="Lokasi Belajar" value={data.region || "—"} />
-          <Row label="Status" value="Aktif" />
-        </View>
-      </View>
-
-      <View style={[styles.blueBubble, { marginTop: "auto" }]}>
-        <Text style={[styles.italic, { color: COLOR.text, fontSize: 9.75 }]}>
-          &ldquo;Pendidikan adalah senjata paling mematikan di dunia, karena dengan pendidikan,
-          Anda dapat mengubah dunia.&rdquo; — Nelson Mandela
-        </Text>
+        <Text style={styles.coverFooter}>{BRAND}</Text>
       </View>
     </Page>
   );
@@ -206,46 +221,85 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
   );
 }
 
+function ProfilePage({ data }: { data: ReportPayload }) {
+  const pr = data.profile;
+  const [avatarBg, avatarText] = pickAvatar(data.name);
+
+  return (
+    <Page size="A4" style={styles.page}>
+      <GridBackground />
+      <SectionHeader number="01" title="Profil Siswa" />
+
+      <View style={styles.profileCard}>
+        <View style={[styles.profileAvatar, { backgroundColor: avatarBg }]}>
+          <Text style={[styles.profileAvatarText, { color: avatarText }]}>
+            {data.name.charAt(0).toUpperCase()}
+          </Text>
+        </View>
+        <View style={styles.profileRows}>
+          <Row label="Nama Lengkap" value={data.name} />
+          <Row label="Orang Tua / Wali" value={data.parentName || "—"} />
+          <Row label="Jenjang / Fase" value={data.fase || "—"} />
+          <Row label="Lokasi Belajar" value={data.region || "—"} />
+          <Row label="Jenis Kelamin" value={pr.gender || "—"} />
+          <Row label="Tempat, Tanggal Lahir" value={fmtTanggalLahir(pr.birthPlace, pr.birthDate)} />
+          <Row label="Asal Sekolah" value={pr.schoolOrigin || "—"} />
+          {pr.phone ? <Row label="Nomor WhatsApp" value={pr.phone} /> : null}
+          {pr.address ? <Row label="Alamat" value={pr.address} /> : null}
+          <Row label="Status" value="Aktif" />
+        </View>
+      </View>
+
+      <View style={[styles.blueBubble, { marginTop: "auto" }]}>
+        <Text style={[styles.italic, { fontSize: 12 }]}>
+          &ldquo;Pendidikan adalah senjata paling mematikan di dunia, karena dengan pendidikan,
+          Anda dapat mengubah dunia.&rdquo; — Nelson Mandela
+        </Text>
+      </View>
+    </Page>
+  );
+}
+
 function PengantarPage({ data }: { data: ReportPayload }) {
   return (
     <Page size="A4" style={styles.page}>
       <GridBackground />
       <SectionHeader number="02" title="Pengantar" />
-      <View style={{ lineHeight: 1.65 }}>
-        <Text style={{ marginBottom: 6 }}>
-          Rapor ini merupakan evaluasi sekaligus apresiasi hasil belajar siswa GSB selama{" "}
-          <Text style={styles.bold}>{data.semester || "satu semester"}</Text> dengan sistem
-          penilaian poin belajar.
-        </Text>
-        <Text style={{ marginBottom: 6 }}>
-          Pembelajaran dilaksanakan setiap hari Minggu pukul 10.00–12.00, dengan metode
-          kelas luring di beberapa lokasi belajar (Sekolah Master dan Rumah Belajar) serta
-          kelas daring melalui Zoom Meeting. Pada waktu tertentu, kegiatan belajar juga
-          dilakukan secara asinkronus sesuai kebutuhan.
-        </Text>
-        <Text style={{ marginBottom: 6 }}>
-          Angka yang tertulis pada rapor merupakan{" "}
-          <Text style={styles.bold}>akumulasi poin belajar</Text>, yaitu gabungan penilaian
-          yang menggambarkan pemahaman siswa terhadap materi, hasil latihan untuk menguatkan
-          pemahaman, serta sikap siswa selama mengikuti pembelajaran.
-        </Text>
+      <View style={{ flex: 1, justifyContent: "center" }}>
+        <Text style={[styles.prose, { marginBottom: 10 }]}>
+        Rapor ini merupakan evaluasi sekaligus apresiasi hasil belajar siswa GSB selama{" "}
+        <Text style={styles.bold}>{data.semester || "satu semester"}</Text> dengan sistem
+        penilaian poin belajar.
+      </Text>
+      <Text style={[styles.prose, { marginBottom: 10 }]}>
+        Pembelajaran dilaksanakan setiap hari Minggu pukul 10.00–12.00, dengan metode
+        kelas luring di beberapa lokasi belajar (Sekolah Master dan Rumah Belajar) serta
+        kelas daring melalui Zoom Meeting. Pada waktu tertentu, kegiatan belajar juga
+        dilakukan secara asinkronus sesuai kebutuhan.
+      </Text>
+      <Text style={[styles.prose, { marginBottom: 10 }]}>
+        Angka yang tertulis pada rapor merupakan{" "}
+        <Text style={styles.bold}>akumulasi poin belajar</Text>, yaitu gabungan penilaian
+        yang menggambarkan pemahaman siswa terhadap materi, hasil latihan untuk menguatkan
+        pemahaman, serta sikap siswa selama mengikuti pembelajaran.
+      </Text>
 
-        <View style={styles.box}>
-          <Text style={{ marginBottom: 4.5 }}>
-            <Text style={styles.bold}>Poin Konsep (Pemahaman): </Text>
-            Penilaian pemahaman siswa terhadap materi pada literasi numerasi, sains, Bahasa
-            Indonesia, dan Bahasa Inggris.
-          </Text>
-          <Text style={{ marginBottom: 4.5 }}>
-            <Text style={styles.bold}>Poin Kuis (Latihan Soal): </Text>
-            Poin dari latihan/kuis pekanan untuk menguji pemahaman siswa selama KBM.
-          </Text>
-          <Text>
-            <Text style={styles.bold}>Poin Sikap (Afektif): </Text>
-            Penilaian sikap siswa selama mengikuti pembelajaran, seperti kedisiplinan,
-            partisipasi, kerja sama, dan tanggung jawab.
-          </Text>
-        </View>
+      <View style={styles.box}>
+        <Text style={[styles.prose, { marginBottom: 8 }]}>
+          <Text style={styles.bold}>Poin Konsep (Pemahaman): </Text>
+          Penilaian pemahaman siswa terhadap materi pada literasi numerasi, sains, Bahasa
+          Indonesia, dan Bahasa Inggris.
+        </Text>
+        <Text style={[styles.prose, { marginBottom: 8 }]}>
+          <Text style={styles.bold}>Poin Kuis (Latihan Soal): </Text>
+          Poin dari latihan/kuis pekanan untuk menguji pemahaman siswa selama KBM.
+        </Text>
+        <Text style={styles.prose}>
+          <Text style={styles.bold}>Poin Sikap (Afektif): </Text>
+          Penilaian sikap siswa selama mengikuti pembelajaran, seperti kedisiplinan,
+          partisipasi, kerja sama, dan tanggung jawab.
+        </Text>
+      </View>
       </View>
     </Page>
   );
@@ -253,25 +307,28 @@ function PengantarPage({ data }: { data: ReportPayload }) {
 
 function PenilaianPage({ data }: { data: ReportPayload }) {
   const p = data.penilaian;
-  const totalKbm = p.kbm.konsep.siswa + p.kbm.kuis.siswa + p.kbm.sikap.siswa;
-  const totalUas = Math.max(0, p.totalPoin - totalKbm);
+  const hasBing = p.uasBahasaInggris.length > 0;
 
   return (
     <Page size="A4" style={styles.page}>
       <GridBackground />
       <SectionHeader number="03" title="Penilaian Belajar" />
 
+      {/* Total poin di-highlight sekali di sini — tidak diulang di tabel. */}
       <View style={styles.predikatBox}>
-        <Text style={{ fontSize: 13.5 }}>
-          Total Poin: <Text style={[styles.bold, { color: "#047857" }]}>{Math.round(p.totalPoin)}</Text>
-        </Text>
-        <Text style={{ fontSize: 12, marginTop: 3 }}>
-          Predikat:{" "}
-          <Text style={[styles.bold, { color: "#B91C1C" }]}>
-            {p.predikat.code} ({p.predikat.label})
-          </Text>
-        </Text>
-        <Text style={[styles.italic, { fontSize: 9.75, marginTop: 7.5, color: "#374151" }]}>
+        <View style={styles.predikatRow}>
+          <View>
+            <Text style={styles.predikatLabel}>TOTAL POIN</Text>
+            <Text style={styles.totalValue}>{fmtPoin(p.totalPoin)}</Text>
+          </View>
+          <View style={{ alignItems: "flex-end" }}>
+            <Text style={styles.predikatLabel}>Predikat</Text>
+            <Text style={styles.predikatValue}>
+              {p.predikat.code} ({p.predikat.label})
+            </Text>
+          </View>
+        </View>
+        <Text style={[styles.italic, styles.predikatText]}>
           &ldquo;{p.predikat.description}&rdquo;
         </Text>
       </View>
@@ -282,22 +339,29 @@ function PenilaianPage({ data }: { data: ReportPayload }) {
           <Text style={[styles.th, { flex: 1, textAlign: "center" }]}>Poin Siswa</Text>
         </View>
         <ScoreSectionRow label="Nilai KBM (Kegiatan Belajar Mengajar)" />
-        <ScoreRow label="• Akumulasi Konsep Mingguan" score={p.kbm.konsep.siswa} indent />
-        <ScoreRow label="• Akumulasi Kuis Mingguan" score={p.kbm.kuis.siswa} indent />
-        <ScoreRow label="• Akumulasi Adab & Sikap" score={p.kbm.sikap.siswa} indent />
+        <ScoreRow label="Kognitif · Konsep (Pemahaman)" score={p.kbm.konsep.siswa} />
+        <ScoreRow label="Kognitif · Kuis (Latihan Soal)" score={p.kbm.kuis.siswa} />
+        <ScoreRow label="Afektif (Sikap)" score={p.kbm.sikap.siswa} />
         <ScoreSectionRow label="Nilai Evaluasi Semester" />
-        <ScoreRow label="• Ujian Akhir Semester (UAS)" score={totalUas} indent />
-        <View style={[styles.tr, { backgroundColor: "#FEFCE8" }]}>
-          <Text style={[styles.td, styles.bold, { flex: 3 }]}>TOTAL POIN AKHIR</Text>
-          <Text style={[styles.td, styles.bold, { flex: 1, textAlign: "center" }]}>
-            {Math.round(p.totalPoin)}
-          </Text>
-        </View>
+        <ScoreRow
+          label="Kognitif · UAS Literasi (Numerasi, Sains, B.Indo)"
+          score={p.uasLiterasi.kognitifTotal.siswa}
+        />
+        {hasBing ? (
+          <ScoreRow
+            label="Kognitif · UAS B.Inggris"
+            score={p.uasBahasaInggrisTotal.siswa}
+          />
+        ) : null}
+        <ScoreRow
+          label="Afektif (Sikap) · UAS"
+          score={p.uasLiterasi.afektifTotal.siswa}
+        />
       </View>
 
       <View style={styles.blueBubble}>
-        <Text style={[styles.bold, { marginBottom: 4.5 }]}>Catatan Perkembangan:</Text>
-        <Text>
+        <Text style={[styles.bold, { marginBottom: 6 }]}>Catatan Perkembangan:</Text>
+        <Text style={styles.prose}>
           Siswa menunjukkan antusiasme yang baik dalam mengikuti setiap sesi pembelajaran.{" "}
           {p.persentase >= 80
             ? "Pertahankan prestasi dan semangat belajarnya!"
@@ -317,11 +381,11 @@ function ScoreSectionRow({ label }: { label: string }) {
   );
 }
 
-function ScoreRow({ label, score, indent = false }: { label: string; score: number; indent?: boolean }) {
+function ScoreRow({ label, score }: { label: string; score: number }) {
   return (
     <View style={styles.tr}>
-      <Text style={[styles.td, { flex: 3, paddingLeft: indent ? 19.5 : 7.5 }]}>{label}</Text>
-      <Text style={[styles.td, { flex: 1, textAlign: "center" }]}>{Math.round(score)}</Text>
+      <Text style={[styles.td, { flex: 3, paddingLeft: 19.5 }]}>{label}</Text>
+      <Text style={[styles.td, { flex: 1, textAlign: "center" }]}>{fmtPoin(score)}</Text>
     </View>
   );
 }
@@ -332,27 +396,29 @@ function NarrativePage({ data }: { data: ReportPayload }) {
     <Page size="A4" style={styles.page}>
       <GridBackground />
       <SectionHeader title="Narasi & Rekomendasi" />
-      <Text>
+      <Text style={styles.prose}>
         <Text style={styles.bold}>Halo {data.name}, </Text>
-        total poin belajarmu di semester ini mencapai {p.persentase}% yang artinya…
+        total poin belajarmu di semester ini mencapai{" "}
+        <Text style={styles.bold}>{fmtPoin(p.totalPoin)} poin</Text> dari maksimal{" "}
+        {fmtPoin(p.totalPoinMax)} poin.
       </Text>
-      <Text style={{ marginTop: 6 }}>
+      <Text style={[styles.prose, { marginTop: 12 }]}>
         <Text style={styles.bold}>Secara kognitif, </Text>
         {p.narasi.kognitif}
       </Text>
-      <Text style={{ marginTop: 6 }}>
+      <Text style={[styles.prose, { marginTop: 12 }]}>
         <Text style={styles.bold}>Secara sikap, </Text>
         {p.narasi.sikap}
       </Text>
 
-      <Text style={[styles.h3, { marginTop: 15 }]}>Rekomendasi</Text>
+      <Text style={[styles.h3, { marginTop: 20 }]}>Rekomendasi</Text>
       <View style={styles.box} wrap={false}>
-        <Text style={[styles.bold, { marginBottom: 3 }]}>Untuk Siswa</Text>
-        <Text>{p.narasi.rekomendasiSiswa}</Text>
+        <Text style={[styles.bold, { fontSize: 13.5, marginBottom: 5 }]}>Untuk Siswa</Text>
+        <Text style={styles.prose}>{p.narasi.rekomendasiSiswa}</Text>
       </View>
       <View style={styles.box} wrap={false}>
-        <Text style={[styles.bold, { marginBottom: 3 }]}>Untuk Orang Tua</Text>
-        <Text>{p.narasi.rekomendasiOrtu}</Text>
+        <Text style={[styles.bold, { fontSize: 13.5, marginBottom: 5 }]}>Untuk Orang Tua</Text>
+        <Text style={styles.prose}>{p.narasi.rekomendasiOrtu}</Text>
       </View>
       <PageFooter name={data.name} page="Narasi" />
     </Page>
@@ -369,17 +435,19 @@ function KehadiranPage({ data }: { data: ReportPayload }) {
       <View style={styles.statGrid}>
         <View style={styles.statBox}>
           <Text style={styles.statLabel}>Persentase Kehadiran</Text>
-          <Text style={[styles.statValue, { color: "#2563EB" }]}>{data.kehadiran.hadirPct}%</Text>
+          <Text style={[styles.statValue, { color: COLOR.blue }]}>
+            {data.kehadiran.hadirPct}%
+          </Text>
         </View>
         <View style={styles.statBox}>
           <Text style={styles.statLabel}>Total Pertemuan</Text>
-          <Text style={[styles.statValue, { color: COLOR.muted }]}>{s.total}</Text>
+          <Text style={[styles.statValue, { color: COLOR.green }]}>{s.total}</Text>
         </View>
       </View>
 
       <View style={styles.table}>
         <View style={[styles.tr, styles.thead]}>
-          <Text style={[styles.th, { flex: 3 }]}>Status Presensi</Text>
+          <Text style={[styles.th, { flex: 3 }]}>Keterangan</Text>
           <Text style={[styles.th, { flex: 1, textAlign: "center" }]}>Jumlah</Text>
         </View>
         <AttendanceRow label="Hadir" count={s.HADIR} />
@@ -391,9 +459,9 @@ function KehadiranPage({ data }: { data: ReportPayload }) {
         ) : null}
       </View>
 
-      <View style={styles.blueBubble}>
-        <Text style={[styles.bold, { marginBottom: 4.5 }]}>Rekomendasi Kehadiran:</Text>
-        <Text>{data.kehadiran.narasi}</Text>
+      <View style={[styles.blueBubble, { marginTop: "auto" }]}>
+        <Text style={[styles.bold, { marginBottom: 6 }]}>Catatan Presensi:</Text>
+        <Text style={styles.prose}>{data.kehadiran.narasi}</Text>
       </View>
     </Page>
   );
@@ -408,55 +476,79 @@ function AttendanceRow({ label, count }: { label: string; count: number }) {
   );
 }
 
-function DetailMingguanPage({ data }: { data: ReportPayload }) {
-  const rows = data.meetings.length > 0
+function RincianPenilaianPage({ data }: { data: ReportPayload }) {
+  const rows: Meeting[] = data.meetings.length > 0
     ? data.meetings
     : data.weeklyGrades.map((grade) => ({ ...grade, meetingIndex: 1 }));
+
+  const scheduleByWeek = new Map<number, KbmDate[]>();
+  for (const k of data.kbmDates || []) {
+    const list = scheduleByWeek.get(k.week) || [];
+    list.push(k);
+    scheduleByWeek.set(k.week, list);
+  }
+  const scheduleFor = (row: Meeting): KbmDate | undefined => {
+    const list = scheduleByWeek.get(row.week) || [];
+    return list[row.meetingIndex - 1] || list[0];
+  };
 
   return (
     <Page size="A4" style={styles.page}>
       <GridBackground />
-      <SectionHeader number="05" title="Lampiran: Detail Mingguan" />
-      <Text style={[styles.muted, { marginBottom: 10.5 }]}>
-        Berikut adalah rincian penilaian yang diperoleh setiap pekannya:
+      <SectionHeader number="05" title="Lampiran: Rincian Penilaian" />
+      <Text style={[styles.prose, { marginBottom: 8 }]}>
+        Rincian poin Kognitif (Konsep &amp; Kuis) dan Afektif (Sikap) untuk setiap kelas:
       </Text>
 
       <View style={styles.table}>
         <View style={[styles.tr, styles.thead]}>
-          <Text style={[styles.th, { width: 67.5 }]}>Minggu</Text>
-          <Text style={[styles.th, { flex: 1 }]}>Materi / Aktivitas</Text>
-          <Text style={[styles.th, { width: 52.5, textAlign: "center" }]}>Konsep</Text>
-          <Text style={[styles.th, { width: 52.5, textAlign: "center" }]}>Kuis</Text>
-          <Text style={[styles.th, { width: 52.5, textAlign: "center" }]}>Adab</Text>
+          <Text style={[styles.th, { width: 78 }]}>Tanggal</Text>
+          <Text style={[styles.th, { flex: 1 }]}>Mata Pelajaran</Text>
+          <Text style={[styles.th, { width: 78, textAlign: "center" }]}>
+            {"Kognitif\n(Konsep)"}
+          </Text>
+          <Text style={[styles.th, { width: 78, textAlign: "center" }]}>
+            {"Kognitif\n(Kuis)"}
+          </Text>
+          <Text style={[styles.th, { width: 78, textAlign: "center" }]}>
+            {"Afektif\n(Sikap)"}
+          </Text>
         </View>
         {rows.length === 0 ? (
           <View style={styles.tr}>
-            <Text style={[styles.td, { flex: 1, textAlign: "center", color: "#94A3B8", padding: 22.5 }]}>
+            <Text style={[styles.td, { flex: 1, textAlign: "center", padding: 22.5 }]}>
               Belum ada data penilaian mingguan.
             </Text>
           </View>
         ) : (
           rows.map((row, index) => {
+            const schedule = scheduleFor(row);
             const meetingsInWeek = rows.filter((item) => item.week === row.week).length;
             return (
-              <View key={`${row.week}-${row.meetingIndex}-${index}`} style={styles.tr} wrap={false}>
-                <View style={[styles.td, { width: 67.5 }]}>
-                  <Text>Minggu {row.week}</Text>
+              <View
+                key={`${row.week}-${row.meetingIndex}-${index}`}
+                style={[styles.tr, { alignItems: "center" }]}
+                wrap={false}
+              >
+                <View style={[styles.td, { width: 78 }]}>
+                  <Text>{schedule ? fmtDateShort(schedule.date) : `Pekan ${row.week}`}</Text>
                   {meetingsInWeek > 1 ? (
-                    <Text style={{ fontSize: 7.5, color: COLOR.muted, fontFamily: "Helvetica-Bold" }}>
+                    <Text style={{ fontSize: 10, fontFamily: "Helvetica-Bold" }}>
                       Pertemuan {row.meetingIndex}
                     </Text>
                   ) : null}
                 </View>
-                <Text style={[styles.td, { flex: 1 }]}>{row.title || `Pertemuan ke-${row.week}`}</Text>
-                <Text style={[styles.td, styles.bold, { width: 52.5, textAlign: "center", color: "#0369A1" }]}>
-                  {row.scoreConcept}
+                <Text style={[styles.td, { flex: 1 }]}>
+                  {schedule?.topic || row.title || `Pertemuan ke-${row.week}`}
                 </Text>
-                <Text style={[styles.td, styles.bold, { width: 52.5, textAlign: "center", color: "#991B1B" }]}>
-                  {row.scoreQuiz}
+                <Text style={[styles.td, styles.bold, { width: 78, textAlign: "center", color: COLOR.concept }]}>
+                  {fmtPoin(row.scoreConcept)}
                 </Text>
-                <Text style={[styles.td, styles.bold, { width: 52.5, textAlign: "center", color: "#166534" }]}>
-                  {row.scoreAttitude}
+                <Text style={[styles.td, styles.bold, { width: 78, textAlign: "center", color: COLOR.quiz }]}>
+                  {fmtPoin(row.scoreQuiz)}
+                </Text>
+                <Text style={[styles.td, styles.bold, { width: 78, textAlign: "center", color: COLOR.attitude }]}>
+                  {fmtPoin(row.scoreAttitude)}
                 </Text>
               </View>
             );
@@ -465,11 +557,11 @@ function DetailMingguanPage({ data }: { data: ReportPayload }) {
       </View>
 
       <View style={styles.footerCaption}>
-        <Text style={[styles.bold, { fontSize: 11.25, color: "#2563EB" }]}>
+        <Text style={[styles.bold, { fontSize: 12, color: COLOR.blue }]}>
           &ldquo;Setiap Anak Hebat! Setiap Anak Berbakat!&rdquo;
         </Text>
-        <Text style={{ fontSize: 9, color: "#94A3B8", marginTop: 3 }}>
-          Gerakan Suka Baca — @komunitasgsb
+        <Text style={{ fontSize: 10.5, marginTop: 4 }}>
+          Gema Simpul Berdaya — @komunitasgsb
         </Text>
       </View>
     </Page>
@@ -517,7 +609,6 @@ function Lampiran1Page({ data }: { data: ReportPayload }) {
     };
   });
 
-  // Dokumentasi tetap muncul meski laporan dibuat di luar tanggal jadwal.
   for (const [key, docs] of reportDocsByDate) {
     if (scheduledDateKeys.has(key)) continue;
     rows.push({
@@ -534,15 +625,15 @@ function Lampiran1Page({ data }: { data: ReportPayload }) {
   return (
     <Page size="A4" style={styles.page}>
       <GridBackground />
-      <Text style={styles.sectionTitle}>Lampiran: Materi & Dokumentasi</Text>
+      <Text style={styles.sectionTitle}>Lampiran 1 · Materi &amp; Dokumentasi</Text>
       <View style={styles.hr} />
 
       <View style={styles.table}>
         <View style={[styles.tr, styles.thead]}>
-          <Text style={[styles.th, { flex: 1 }]}>Tanggal KBM</Text>
-          <Text style={[styles.th, { flex: 2 }]}>Materi</Text>
-          <Text style={[styles.th, { flex: 1 }]}>Link Materi</Text>
-          <Text style={[styles.th, { flex: 1 }]}>Link Dokumentasi</Text>
+          <Text style={[styles.th, { width: 100 }]}>Tanggal Kelas</Text>
+          <Text style={[styles.th, { flex: 1 }]}>Mata Pelajaran</Text>
+          <Text style={[styles.th, { width: 90 }]}>Link Materi</Text>
+          <Text style={[styles.th, { width: 118 }]}>Link Dokumentasi</Text>
         </View>
         {rows.length === 0 ? (
           <View style={styles.tr}>
@@ -550,25 +641,27 @@ function Lampiran1Page({ data }: { data: ReportPayload }) {
           </View>
         ) : (
           rows.map((d) => (
-            <View key={d.key} style={styles.tr} wrap={false}>
-              <Text style={[styles.td, { flex: 1 }]}>{fmtDateShort(d.date)}</Text>
-              <Text style={[styles.td, { flex: 2 }]}>{d.topic || "—"}</Text>
-              <Text style={[styles.td, { flex: 1 }]}>
+            <View key={d.key} style={[styles.tr, { alignItems: "center" }]} wrap={false}>
+              <Text style={[styles.td, { width: 100 }]}>{fmtDateShort(d.date)}</Text>
+              <Text style={[styles.td, { flex: 1 }]}>{d.topic || "—"}</Text>
+              <Text style={[styles.td, { width: 90 }]}>
                 {d.materialLink ? <Link src={d.materialLink}>klik disini</Link> : "—"}
               </Text>
-              <View style={[styles.td, { flex: 1 }]}>
-                {d.documentationLinks.length > 0 ? (
-                  d.documentationLinks.map((link, index) => (
-                    <Link
-                      key={`${link}-${index}`}
-                      src={link}
-                      style={{ marginBottom: index < d.documentationLinks.length - 1 ? 2 : 0 }}
-                    >
-                      {d.documentationLinks.length > 1 ? `dokumen ${index + 1}` : "klik disini"}
-                    </Link>
-                  ))
-                ) : (
+              <View style={[styles.td, { width: 118 }]}>
+                {d.documentationLinks.length === 0 ? (
                   <Text>—</Text>
+                ) : d.documentationLinks.length === 1 ? (
+                  <Link src={d.documentationLinks[0]}>klik disini</Link>
+                ) : (
+                  <Text>
+                    dokumen{" "}
+                    {d.documentationLinks.map((link, index) => (
+                      <Text key={`${link}-${index}`}>
+                        {index > 0 ? " · " : ""}
+                        <Link src={link}>{index + 1}</Link>
+                      </Text>
+                    ))}
+                  </Text>
                 )}
               </View>
             </View>
@@ -580,47 +673,38 @@ function Lampiran1Page({ data }: { data: ReportPayload }) {
   );
 }
 
-// Lampiran 2: Kehadiran & Penilaian KBM per tanggal
+// Lampiran 2: Kehadiran per tanggal
 function Lampiran2Page({ data }: { data: ReportPayload }) {
   const rows = data.attendanceDays;
   return (
     <Page size="A4" style={styles.page}>
       <GridBackground />
-      <Text style={styles.sectionTitle}>Lampiran: Kehadiran & Penilaian KBM</Text>
+      <Text style={styles.sectionTitle}>Lampiran 2 · Kehadiran</Text>
       <View style={styles.hr} />
 
       <View style={styles.table}>
         <View style={[styles.tr, styles.thead]}>
-          <Text style={[styles.th, { flex: 1 }]}>Tanggal</Text>
+          <Text style={[styles.th, { flex: 1 }]}>Tanggal Kelas</Text>
           <Text style={[styles.th, { flex: 1 }]}>Kehadiran</Text>
-          <Text style={[styles.th, { flex: 0.8, textAlign: "right" }]}>Konsep</Text>
-          <Text style={[styles.th, { flex: 0.8, textAlign: "right" }]}>Kuis</Text>
-          <Text style={[styles.th, { flex: 0.8, textAlign: "right" }]}>Sikap</Text>
         </View>
         {rows.length === 0 ? (
           <View style={styles.tr}>
-            <Text style={[styles.td, { flex: 5 }]}>Belum ada data kehadiran.</Text>
+            <Text style={[styles.td, { flex: 2 }]}>Belum ada data kehadiran.</Text>
           </View>
         ) : (
           rows.map((d, i) => (
             <View key={i} style={styles.tr}>
               <Text style={[styles.td, { flex: 1 }]}>{fmtDateShort(d.date)}</Text>
-              <Text style={[styles.td, { flex: 1 }]}>{d.status}</Text>
-              <Text style={[styles.td, { flex: 0.8, textAlign: "right" }]}>
-                {d.scoreConcept ?? 0}
-              </Text>
-              <Text style={[styles.td, { flex: 0.8, textAlign: "right" }]}>
-                {d.scoreQuiz ?? 0}
-              </Text>
-              <Text style={[styles.td, { flex: 0.8, textAlign: "right" }]}>
-                {d.scoreAttitude ?? 0}
+              <Text style={[styles.td, { flex: 1 }]}>
+                {STATUS_LABEL[d.status?.toUpperCase?.()] || d.status}
               </Text>
             </View>
           ))
         )}
       </View>
-      <Text style={[styles.muted, { marginTop: 6, fontSize: 9 }]}>
-        Catatan: UAS tidak dimasukkan di tabel ini. Lihat Lampiran 3–5 untuk rubrik UAS.
+      <Text style={[styles.prose, { marginTop: 6 }]}>
+        Catatan: rincian poin tiap kelas ada di halaman Lampiran: Rincian Penilaian;
+        rubrik UAS ada di Lampiran 3–5.
       </Text>
       <PageFooter name={data.name} page="Lampiran 2" />
     </Page>
@@ -639,51 +723,63 @@ function RubrikUasPage({
   components: UasComponent[];
   pageTag: string;
 }) {
+  // Catatan penilai ditampilkan hanya untuk komponen tanpa rincian rubrik
+  // (mis. UAS Bahasa Inggris), biar halamannya tidak kosong.
+  const note =
+    components.find((c) => c.rubricItems.length === 0 && c.notes)?.notes;
+
   return (
     <Page size="A4" style={styles.page}>
       <GridBackground />
       <Text style={styles.sectionTitle}>{title}</Text>
       <View style={styles.hr} />
       {components.length === 0 ? (
-        <Text style={styles.muted}>Belum ada data UAS untuk kategori ini.</Text>
+        <Text style={styles.prose}>Belum ada data UAS untuk kategori ini.</Text>
       ) : (
         components.map((c, i) => (
-          <View key={i} style={{ marginBottom: 10 }}>
-            <Text style={styles.h3}>{formatSubjectLabel(c.label)}</Text>
-            <View style={styles.table}>
-              <View style={[styles.tr, styles.thead]}>
-                <Text style={[styles.th, { flex: 3 }]}>Rubrik Penilaian</Text>
-                <Text style={[styles.th, { flex: 1, textAlign: "right" }]}>Nilai</Text>
-              </View>
-              {c.rubricItems.length === 0 ? (
-                <View style={styles.tr}>
-                  <Text style={[styles.td, { flex: 3 }]}>
-                    {c.title || "Penilaian ringkas (tanpa rubrik detail)."}
-                  </Text>
-                  <Text style={[styles.td, { flex: 1, textAlign: "right" }]}>
-                    {c.score} / {c.maxScore}
-                  </Text>
-                </View>
-              ) : (
-                c.rubricItems.map((r, j) => (
-                  <View key={j} style={styles.tr}>
-                    <Text style={[styles.td, { flex: 3 }]}>{r.criterion}</Text>
-                    <Text style={[styles.td, { flex: 1, textAlign: "right" }]}>
-                      {r.score} / {r.maxScore}
-                    </Text>
-                  </View>
-                ))
-              )}
-              <View style={[styles.tr, { backgroundColor: COLOR.bgSoft }]}>
-                <Text style={[styles.td, styles.bold, { flex: 3 }]}>Total</Text>
-                <Text style={[styles.td, styles.bold, { flex: 1, textAlign: "right" }]}>
-                  {c.score} / {c.maxScore}
+          <View key={i} style={styles.rubricBlock} wrap={false}>
+            <View style={styles.rubricHead}>
+              <Text style={styles.h3}>{formatSubjectLabel(c.label)}</Text>
+              {c.rubricItems.length > 0 ? (
+                <Text style={styles.rubricTotal}>
+                  Total: <Text style={styles.bold}>{fmtPoin(c.score)} / {fmtPoin(c.maxScore)} poin</Text>
+                </Text>
+              ) : null}
+            </View>
+            {c.rubricItems.length === 0 ? (
+              <View style={styles.totalBox}>
+                <Text style={[styles.bold, { fontSize: 13, marginBottom: 4 }]}>
+                  {c.title || formatSubjectLabel(c.label)}
+                </Text>
+                <Text style={[styles.bold, { fontSize: 28, color: COLOR.green }]}>
+                  {fmtPoin(c.score)} / {fmtPoin(c.maxScore)} poin
                 </Text>
               </View>
-            </View>
+            ) : (
+              <View style={[styles.table, styles.rubricTable]}>
+                <View style={[styles.tr, styles.thead]}>
+                  <Text style={[styles.rubricTh, { flex: 1 }]}>Rubrik Penilaian</Text>
+                  <Text style={[styles.rubricTh, { width: 80, textAlign: "right" }]}>Nilai</Text>
+                </View>
+                {c.rubricItems.map((r, j) => (
+                  <View key={j} style={[styles.tr, { alignItems: "center" }]}>
+                    <Text style={[styles.rubricTd, { flex: 1 }]}>{r.criterion}</Text>
+                    <Text style={[styles.rubricTd, styles.bold, { width: 80, textAlign: "right" }]}>
+                      {fmtPoin(r.score)} / {fmtPoin(r.maxScore)}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            )}
           </View>
         ))
       )}
+      {note ? (
+        <View style={styles.blueBubble}>
+          <Text style={[styles.bold, { marginBottom: 4 }]}>Catatan Penilai:</Text>
+          <Text style={styles.prose}>{note}</Text>
+        </View>
+      ) : null}
       <PageFooter name={data.name} page={pageTag} />
     </Page>
   );
@@ -704,11 +800,8 @@ function PageFooter({ name, page }: { name: string; page: string }) {
 function Lampiran6Page({ data }: { data: ReportPayload }) {
   const karya = data.portfolio || [];
 
-  // Cek apakah URL bisa di-render @react-pdf sebagai gambar.
-  // Drive `view` link bukan direct image — fallback ke link.
   const isImgUrl = (url: string) => /\.(png|jpe?g|gif|webp)(\?|$)/i.test(url);
 
-  // Render satu kartu (4-up grid)
   const Card = ({
     src,
     href,
@@ -741,15 +834,17 @@ function Lampiran6Page({ data }: { data: ReportPayload }) {
           // eslint-disable-next-line jsx-a11y/alt-text
           <Image src={src} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
         ) : (
-          <Text style={{ fontSize: 8, color: COLOR.muted }}>📁 link eksternal</Text>
+          <Text style={{ fontSize: 10 }}>📁 link eksternal</Text>
         )}
       </View>
       <View style={{ padding: 6 }}>
-        <Text style={{ fontSize: 8, fontWeight: 700, marginBottom: 2 }}>{title}</Text>
+        <Text style={{ fontSize: 11, fontFamily: "Helvetica-Bold", marginBottom: 2 }}>
+          {title}
+        </Text>
         {sub ? (
-          <Text style={{ fontSize: 7, color: COLOR.muted, marginBottom: 3 }}>{sub}</Text>
+          <Text style={{ fontSize: 10, marginBottom: 3 }}>{sub}</Text>
         ) : null}
-        <Link src={href} style={{ fontSize: 7, color: COLOR.green }}>
+        <Link src={href} style={{ fontSize: 10, color: COLOR.green }}>
           buka link ↗
         </Link>
       </View>
@@ -761,7 +856,7 @@ function Lampiran6Page({ data }: { data: ReportPayload }) {
       <GridBackground />
       <Text style={styles.sectionTitle}>Lampiran 6 · Karya Siswa</Text>
       <View style={styles.hr} />
-      <Text style={[styles.td, { marginBottom: 4 }]}>
+      <Text style={[styles.prose, { marginBottom: 4 }]}>
         Kumpulan karya individu siswa sepanjang semester.
       </Text>
 
@@ -771,10 +866,7 @@ function Lampiran6Page({ data }: { data: ReportPayload }) {
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
           {karya.map((p) => {
             const src = p.thumbnailUrl || (isImgUrl(p.fileUrl) ? p.fileUrl : null);
-            const sub = [
-              p.week ? `Pekan ${p.week}` : "",
-              p.date ? fmtDateShort(p.date) : "",
-            ]
+            const sub = [p.week ? `Pekan ${p.week}` : "", p.date ? fmtDateShort(p.date) : ""]
               .filter(Boolean)
               .join(" · ");
             return <Card key={p._id} src={src} href={p.fileUrl} title={p.title} sub={sub} />;
@@ -795,7 +887,7 @@ export function ReportDocument({ data }: { data: ReportPayload }) {
   return (
     <Document
       title={`Rapor GSB — ${data.name}`}
-      author="Komunitas Gerakan Suka Baca (GSB)"
+      author={BRAND}
       subject="Laporan Hasil Belajar Siswa"
     >
       <CoverPage data={data} />
@@ -803,7 +895,7 @@ export function ReportDocument({ data }: { data: ReportPayload }) {
       <PengantarPage data={data} />
       <PenilaianPage data={data} />
       <KehadiranPage data={data} />
-      <DetailMingguanPage data={data} />
+      <RincianPenilaianPage data={data} />
       <NarrativePage data={data} />
       <Lampiran1Page data={data} />
       <Lampiran2Page data={data} />

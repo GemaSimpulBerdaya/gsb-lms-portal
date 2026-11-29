@@ -6,7 +6,7 @@ import ModuleModal from "@/components/admin/ModuleModal/ModuleModal";
 
 import Toast from "@/components/toast/Toast";
 import styles from "../modules.module.css";
-import { formatSemester } from "@/utils/formatters";
+import { compareFase, formatSemester } from "@/utils/formatters";
 import { useSemesterLabels } from "@/hooks/useSemesterLabels";
 import Spinner from "@/components/ui/Spinner/Spinner";
 import AdminFilterSelect from "@/components/admin/ui/AdminFilterSelect/AdminFilterSelect";
@@ -107,15 +107,17 @@ export default function ModulesPanel() {
   };
 
   const filteredModules = useMemo(() => {
-    return modules.filter((m) => {
-      const matchSearch = m.title.toLowerCase().includes(search.toLowerCase());
-      const matchSub = filterSub === "ALL" || m.subject === filterSub;
-      const matchLevel = filterLevel === "ALL" || m.fase === filterLevel;
-      const matchSem =
-        selectedSemester === "ALL" || !m.semester || m.semester === selectedSemester;
-      const matchMonth = filterMonth === "ALL" || m.month === Number(filterMonth);
-      return matchSearch && matchSub && matchLevel && matchSem && matchMonth;
-    });
+    return modules
+      .filter((m) => {
+        const matchSearch = m.title.toLowerCase().includes(search.toLowerCase());
+        const matchSub = filterSub === "ALL" || m.subject === filterSub;
+        const matchLevel = filterLevel === "ALL" || m.fase === filterLevel;
+        const matchSem =
+          selectedSemester === "ALL" || !m.semester || m.semester === selectedSemester;
+        const matchMonth = filterMonth === "ALL" || m.month === Number(filterMonth);
+        return matchSearch && matchSub && matchLevel && matchSem && matchMonth;
+      })
+      .sort((a, b) => compareFase(a.fase || "", b.fase || ""));
   }, [modules, search, filterSub, filterLevel, selectedSemester, filterMonth]);
 
   const uniqueSubjects = useMemo(() => {
@@ -127,7 +129,7 @@ export default function ModulesPanel() {
   const uniquePhases = useMemo(() => {
     const activePhases = modules.map((m) => m.fase).filter((f): f is string => Boolean(f));
     return Array.from(new Set([...availableLevels, ...activePhases]))
-      .sort((a, b) => a.localeCompare(b));
+      .sort(compareFase);
   }, [modules, availableLevels]);
 
 

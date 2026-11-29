@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Pencil, Trash2, ExternalLink, FileText } from "lucide-react";
 import styles from "../modules.module.css";
 import panelStyles from "./materiAjarPanel.module.css";
-import { formatSemester } from "@/utils/formatters";
+import { compareFase, formatSemester } from "@/utils/formatters";
 import { useSemesterLabels } from "@/hooks/useSemesterLabels";
 import Spinner from "@/components/ui/Spinner/Spinner";
 import DeleteConfirmModal from "@/components/admin/DeleteConfirmModal/DeleteConfirmModal";
@@ -50,6 +50,7 @@ export default function MateriAjarPanel() {
   const [search, setSearch] = useState("");
   const [filterLevel, setFilterLevel] = useState("ALL");
   const [filterSub, setFilterSub] = useState("ALL");
+  const [filterMonth, setFilterMonth] = useState("ALL");
   const [selectedSemester, setSelectedSemester] = useState("ALL");
   const [page, setPage] = useState(1);
   const itemsPerPage = 10;
@@ -127,17 +128,20 @@ export default function MateriAjarPanel() {
   };
 
   const filtered = useMemo(() => {
-    return items.filter((m) => {
-      const matchSearch =
-        m.title.toLowerCase().includes(search.toLowerCase()) ||
-        (m.description || "").toLowerCase().includes(search.toLowerCase());
-      const matchLevel = filterLevel === "ALL" || m.fase === filterLevel;
-      const matchSub = filterSub === "ALL" || m.subject === filterSub;
-      const matchSem =
-        selectedSemester === "ALL" || !m.semester || m.semester === selectedSemester;
-      return matchSearch && matchLevel && matchSub && matchSem;
-    });
-  }, [items, search, filterLevel, filterSub, selectedSemester]);
+    return items
+      .filter((m) => {
+        const matchSearch =
+          m.title.toLowerCase().includes(search.toLowerCase()) ||
+          (m.description || "").toLowerCase().includes(search.toLowerCase());
+        const matchLevel = filterLevel === "ALL" || m.fase === filterLevel;
+        const matchSub = filterSub === "ALL" || m.subject === filterSub;
+        const matchSem =
+          selectedSemester === "ALL" || !m.semester || m.semester === selectedSemester;
+        const matchMonth = filterMonth === "ALL" || m.month === Number(filterMonth);
+        return matchSearch && matchLevel && matchSub && matchSem && matchMonth;
+      })
+      .sort((a, b) => compareFase(a.fase || "", b.fase || ""));
+  }, [items, search, filterLevel, filterSub, selectedSemester, filterMonth]);
 
   const uniqueSubjects = useMemo(() => {
     const active = items.map((m) => m.subject).filter((s): s is string => Boolean(s));
@@ -146,7 +150,7 @@ export default function MateriAjarPanel() {
 
   const uniquePhases = useMemo(() => {
     const active = items.map((m) => m.fase).filter((f): f is string => Boolean(f));
-    return Array.from(new Set([...availableLevels, ...active])).sort();
+    return Array.from(new Set([...availableLevels, ...active])).sort(compareFase);
   }, [items, availableLevels]);
 
   useEffect(() => {
@@ -184,6 +188,20 @@ export default function MateriAjarPanel() {
           </div>
 
           <div className={styles.filters}>
+            <AdminFilterSelect
+              width="sm"
+              value={filterMonth === "ALL" ? "" : filterMonth}
+              onChange={(v) => setFilterMonth(v || "ALL")}
+              options={Array.from({ length: 12 }, (_, index) => ({
+                value: String(index + 1),
+                label: new Intl.DateTimeFormat("id-ID", { month: "long", timeZone: "UTC" })
+                  .format(new Date(Date.UTC(2026, index, 1))),
+              }))}
+              clearable
+              clearLabel="Semua Bulan"
+              placeholder="Semua Bulan"
+            />
+
             <AdminFilterSelect
               value={filterLevel === "ALL" ? "" : filterLevel}
               onChange={(v) => setFilterLevel(v === "" ? "ALL" : v)}
