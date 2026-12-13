@@ -203,7 +203,17 @@ function CoverPage({ data }: { data: ReportPayload }) {
 
         <View style={styles.coverStudentCard}>
           <View style={styles.washiTape} />
-          <Text style={styles.coverName}>{data.name}</Text>
+          <Text
+            style={
+              data.name.length > 28
+                ? [styles.coverName, { fontSize: 24 }]
+                : data.name.length > 22
+                  ? [styles.coverName, { fontSize: 28 }]
+                  : styles.coverName
+            }
+          >
+            {data.name}
+          </Text>
           <Text style={styles.coverFase}>{faseLabel} · {data.region || "—"}</Text>
         </View>
         <Text style={styles.coverFooter}>{BRAND}</Text>
@@ -815,7 +825,8 @@ function Lampiran6Page({ data }: { data: ReportPayload }) {
   }) => (
     <View
       style={{
-        width: "32%",
+        // 2 kartu per baris (49% + gap 8pt): siswa umumnya punya 1–2 karya.
+        width: "49%",
         border: `1px solid ${COLOR.border}`,
         borderRadius: 4,
         overflow: "hidden",
@@ -824,7 +835,8 @@ function Lampiran6Page({ data }: { data: ReportPayload }) {
     >
       <View
         style={{
-          aspectRatio: 4 / 3,
+          // Kotak persegi + contain: `cover` memotong ~40% foto portrait/landscape.
+          aspectRatio: 1,
           backgroundColor: "#f5f5f5",
           alignItems: "center",
           justifyContent: "center",
@@ -832,7 +844,7 @@ function Lampiran6Page({ data }: { data: ReportPayload }) {
       >
         {src ? (
           // eslint-disable-next-line jsx-a11y/alt-text
-          <Image src={src} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+          <Image src={src} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
         ) : (
           <Text style={{ fontSize: 10 }}>📁 link eksternal</Text>
         )}

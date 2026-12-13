@@ -203,6 +203,9 @@ export const styles = StyleSheet.create({
     color: "#7F1D1D",
     fontSize: 22,
     fontFamily: "Helvetica-Bold",
+    // lineHeight `page` (1.45 × 12pt) diwarisi sebagai 17.4pt absolut, lebih pendek dari
+    // huruf 22pt → kotak baris yang dipusatkan terlalu pendek, angka turun ~3pt.
+    lineHeight: 1.1,
   },
   sectionTitle: {
     alignSelf: "flex-start",
@@ -211,7 +214,11 @@ export const styles = StyleSheet.create({
     color: COLOR.green,
     backgroundColor: COLOR.greenSoft,
     borderRadius: 37.5,
-    paddingVertical: 6,
+    // Sama seperti numberBadgeText: tanpa lineHeight, background dihitung dari 17.4pt
+    // → pill cuma 29.4pt, teks nempel bawah, ekor huruf keluar background.
+    // 26.4 + 2 × 10.8 = 48 = tinggi numberBadge, jadi header bernomor tidak bertambah.
+    lineHeight: 1.1,
+    paddingVertical: 10.8,
     paddingHorizontal: 20,
   },
   prose: { fontSize: 13, textAlign: "justify" },
@@ -257,6 +264,8 @@ export const styles = StyleSheet.create({
     fontSize: 44,
     color: "#FFFFFF",
     fontFamily: "Helvetica-Bold",
+    // Lihat numberBadgeText: tanpa lineHeight huruf 44pt turun ~14pt di kotak avatar.
+    lineHeight: 1.1,
   },
   profileRows: { width: "100%", marginTop: 2 },
   table: {
