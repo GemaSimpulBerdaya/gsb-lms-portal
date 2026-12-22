@@ -10,9 +10,9 @@ import "./TeamAccount";
  * per siswa, sehingga 1 foto tidak duplikat di tiap rapor.
  *
  * Storage policy:
- *  - Write baru: foto kamera/galeri di UploadThing
- *    → `storageType = "UPLOADTHING"`, `fileUrl` = URL.
- *  - Data lama dengan `EXTERNAL_LINK` tetap didukung untuk backward compatibility.
+ *  - Foto kamera/galeri di UploadThing → `storageType = "UPLOADTHING"`, `fileUrl` & `fileUrls` = URL foto.
+ *  - Link Google Drive / tautan eksternal tanpa foto → `storageType = "EXTERNAL_LINK"`, `fileUrl` & `externalLink` = URL link, `fileUrls = []`.
+ *  - Foto + link Google Drive sekaligus → `storageType = "UPLOADTHING"`, `fileUrls` = URL foto, `externalLink` = URL link.
  *
  * Kontrak penting:
  *  - Setiap entry milik 1 anak didik (`studentId`) dan 1 jadwal (`scheduleId`),
@@ -35,6 +35,7 @@ export interface IStudentPortfolio extends Document {
   storageType: "EXTERNAL_LINK" | "CLOUDINARY" | "S3" | "UPLOADTHING";
   fileUrl: string;
   fileUrls: string[];
+  externalLink?: string;
   thumbnailUrl?: string;
   mimeHint?: string; // image/jpeg, video/mp4, application/pdf — untuk render preview
 
@@ -81,6 +82,7 @@ const StudentPortfolioSchema: Schema<IStudentPortfolio> = new Schema(
     },
     fileUrl: { type: String, required: true, trim: true },
     fileUrls: { type: [String], default: [] },
+    externalLink: { type: String, trim: true },
     thumbnailUrl: { type: String, trim: true },
     mimeHint: { type: String, trim: true },
 

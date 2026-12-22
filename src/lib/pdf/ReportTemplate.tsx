@@ -32,6 +32,7 @@ import {
 } from "@react-pdf/renderer";
 import type { KbmDate, Meeting, ReportPayload, UasComponent } from "./reportTypes";
 import { COLOR, styles } from "./reportStyles";
+import { isGoogleDriveUrl, isImageFileUrl } from "@/lib/portfolioMedia";
 import { formatSubjectLabel } from "@/utils/formatters";
 
 const LOGO_PATH = `${process.cwd()}/public/logo-gsb.png`;
@@ -810,8 +811,6 @@ function PageFooter({ name, page }: { name: string; page: string }) {
 function Lampiran6Page({ data }: { data: ReportPayload }) {
   const karya = data.portfolio || [];
 
-  const isImgUrl = (url: string) => /\.(png|jpe?g|gif|webp)(\?|$)/i.test(url);
-
   const Card = ({
     src,
     href,
@@ -822,46 +821,64 @@ function Lampiran6Page({ data }: { data: ReportPayload }) {
     href: string;
     title: string;
     sub?: string;
-  }) => (
-    <View
-      style={{
-        // 2 kartu per baris (49% + gap 8pt): siswa umumnya punya 1–2 karya.
-        width: "49%",
-        border: `1px solid ${COLOR.border}`,
-        borderRadius: 4,
-        overflow: "hidden",
-        marginBottom: 8,
-      }}
-    >
+  }) => {
+    const isDrive = isGoogleDriveUrl(href);
+    return (
       <View
         style={{
-          // Kotak persegi + contain: `cover` memotong ~40% foto portrait/landscape.
-          aspectRatio: 1,
-          backgroundColor: "#f5f5f5",
-          alignItems: "center",
-          justifyContent: "center",
+          // 2 kartu per baris (49% + gap 8pt): siswa umumnya punya 1–2 karya.
+          width: "49%",
+          border: `1px solid ${COLOR.border}`,
+          borderRadius: 4,
+          overflow: "hidden",
+          marginBottom: 8,
         }}
       >
-        {src ? (
-          // eslint-disable-next-line jsx-a11y/alt-text
-          <Image src={src} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
-        ) : (
-          <Text style={{ fontSize: 10 }}>📁 link eksternal</Text>
-        )}
+        <View
+          style={{
+            // Kotak persegi + contain: `cover` memotong ~40% foto portrait/landscape.
+            aspectRatio: 1,
+            backgroundColor: src ? "#f5f5f5" : "#F0FDF4",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: src ? 0 : 12,
+          }}
+        >
+          {src ? (
+            // eslint-disable-next-line jsx-a11y/alt-text
+            <Image src={src} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
+          ) : (
+            <View style={{ alignItems: "center" }}>
+              <Text
+                style={{
+                  fontSize: 12,
+                  fontFamily: "Helvetica-Bold",
+                  color: COLOR.green,
+                  marginBottom: 4,
+                }}
+              >
+                {isDrive ? "GOOGLE DRIVE" : "LINK EKSTERNAL"}
+              </Text>
+              <Text style={{ fontSize: 10, color: COLOR.text, textAlign: "center" }}>
+                Klik tautan di bawah untuk membuka karya
+              </Text>
+            </View>
+          )}
+        </View>
+        <View style={{ padding: 6 }}>
+          <Text style={{ fontSize: 11, fontFamily: "Helvetica-Bold", marginBottom: 2 }}>
+            {title}
+          </Text>
+          {sub ? (
+            <Text style={{ fontSize: 10, marginBottom: 3 }}>{sub}</Text>
+          ) : null}
+          <Link src={href} style={{ fontSize: 10, color: COLOR.green }}>
+            {isDrive ? "Buka Google Drive ->" : "Buka link ->"}
+          </Link>
+        </View>
       </View>
-      <View style={{ padding: 6 }}>
-        <Text style={{ fontSize: 11, fontFamily: "Helvetica-Bold", marginBottom: 2 }}>
-          {title}
-        </Text>
-        {sub ? (
-          <Text style={{ fontSize: 10, marginBottom: 3 }}>{sub}</Text>
-        ) : null}
-        <Link src={href} style={{ fontSize: 10, color: COLOR.green }}>
-          buka link ↗
-        </Link>
-      </View>
-    </View>
-  );
+    );
+  };
 
   return (
     <Page size="A4" style={styles.page}>
@@ -877,11 +894,12 @@ function Lampiran6Page({ data }: { data: ReportPayload }) {
       ) : (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
           {karya.map((p) => {
-            const src = p.thumbnailUrl || (isImgUrl(p.fileUrl) ? p.fileUrl : null);
+            const src = p.thumbnailUrl || (isImageFileUrl(p.fileUrl) ? p.fileUrl : null);
+            const href = p.externalLink || p.fileUrl;
             const sub = [p.week ? `Pekan ${p.week}` : "", p.date ? fmtDateShort(p.date) : ""]
               .filter(Boolean)
               .join(" · ");
-            return <Card key={p._id} src={src} href={p.fileUrl} title={p.title} sub={sub} />;
+            return <Card key={p._id} src={src} href={href} title={p.title} sub={sub} />;
           })}
         </View>
       )}

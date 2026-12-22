@@ -65,6 +65,7 @@ export type PortfolioItem = {
   description?: string;
   fileUrl: string;
   fileUrls?: string[];
+  externalLink?: string;
   thumbnailUrl?: string;
   week?: number;
   date?: string | Date;

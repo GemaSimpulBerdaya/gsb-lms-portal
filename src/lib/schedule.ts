@@ -20,6 +20,49 @@ export interface KbmDateInput {
   petugas?: string[];
 }
 
+export type CanonicalMeetingType = "KBM" | "OTHER" | "LIBUR";
+
+export function normalizeMeetingTypeValue(value?: string | null): CanonicalMeetingType {
+  const normalized = (value || "KBM").trim().toUpperCase();
+  if (normalized === "KBM") return "KBM";
+  if (normalized === "LIBUR") return "LIBUR";
+  return "OTHER";
+}
+
+export function isHolidayMeeting(
+  meeting?: { meetingType?: string | null } | null
+): boolean {
+  return (meeting?.meetingType || "").trim().toUpperCase() === "LIBUR";
+}
+
+/**
+ * Apakah pertemuan memerlukan presensi siswa & dokumentasi.
+ * Pertemuan `LIBUR` tidak memerlukan presensi maupun nilai.
+ */
+export function meetingRequiresAttendance(
+  meeting?: { meetingType?: string | null } | null
+): boolean {
+  return !isHolidayMeeting(meeting);
+}
+
+/**
+ * Apakah pertemuan memerlukan input nilai Minggu Cerdas (TUGAS).
+ * Pertemuan non-KBM (Orientasi, Libur, Wisata Edukasi, SOS UAS, UAS) memiliki
+ * `requiresGrades === false` atau `meetingType !== "KBM"`.
+ * Data lama tanpa kedua field tetap dianggap memerlukan nilai (backward-compat).
+ */
+export function meetingRequiresGrades(
+  meeting?: { meetingType?: string; requiresGrades?: boolean } | null
+): boolean {
+  if (!meeting) return true;
+  if (isHolidayMeeting(meeting)) return false;
+  if (typeof meeting.requiresGrades === "boolean") return meeting.requiresGrades;
+  if (meeting.meetingType && meeting.meetingType.trim().toUpperCase() !== "KBM") {
+    return false;
+  }
+  return true;
+}
+
 type ActiveWeekKbmDate = {
   week: number;
   date: Date | string;

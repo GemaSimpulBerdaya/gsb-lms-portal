@@ -1925,6 +1925,11 @@
     color: #64748b;
 }
 
+.statusPillHoliday {
+    background: #f3e8ff;
+    color: #6b21a8;
+}
+
 /* Progress dots */
 .progressDots {
     display: inline-flex;

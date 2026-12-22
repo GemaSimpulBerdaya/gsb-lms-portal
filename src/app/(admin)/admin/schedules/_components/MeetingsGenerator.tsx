@@ -62,7 +62,8 @@ const ROLE_LABEL: Record<string, string> = {
 
 const MEETING_TYPES = [
   { value: "KBM", label: "KBM", helper: "Pilih mata pelajaran", requiresGrades: true },
-  { value: "OTHER", label: "Lainnya", helper: "Isi agenda manual", requiresGrades: false },
+  { value: "OTHER", label: "Lainnya", helper: "Presensi & dokumentasi, tanpa nilai", requiresGrades: false },
+  { value: "LIBUR", label: "Libur", helper: "Tanpa presensi, nilai, & dokumentasi", requiresGrades: false },
 ];
 
 const MEETING_TYPE_MAP = new Map(MEETING_TYPES.map((type) => [type.value, type]));
@@ -723,7 +724,13 @@ export default function MeetingsGenerator({
                             type="text"
                             value={m.topic || ""}
                             onChange={(e) => updateMeeting(i, { topic: e.target.value })}
-                            placeholder={isKbm ? "Tulis mata pelajaran..." : "Tulis agenda kegiatan..."}
+                            placeholder={
+                              isKbm
+                                ? "Tulis mata pelajaran..."
+                                : meetingType.value === "LIBUR"
+                                  ? "Alasan libur (contoh: Renovasi sekolah, tanggal merah)..."
+                                  : "Tulis agenda kegiatan..."
+                            }
                             style={{
                               ...inputStyle,
                               padding: "4px 8px",

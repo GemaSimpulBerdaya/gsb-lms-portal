@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useMemo, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import styles from "./attendance.module.css";
 import { getErrorMessage } from "@/lib/errors";
+import { computeActiveWeek, isHolidayMeeting, meetingRequiresAttendance } from "@/lib/schedule";
 import { getCurrentSemester, dateToIso, formatKbmDateShort, isFutureDate, limitToStartedMeetings } from "@/utils/formatters";
 import Spinner from "@/components/ui/Spinner/Spinner";
 import VolunteerFilterSelect from "@/components/volunteer/VolunteerFilterSelect/VolunteerFilterSelect";
@@ -15,8 +16,18 @@ const STUDENTS_PER_PAGE = 10;
 type KbmDate = {
   week: number;
   date: string;
+  meetingType?: string;
+  requiresGrades?: boolean;
   topic?: string;
 };
+
+function pickDefaultAttendanceMeeting(sched: Schedule): { w: number; d: string } | null {
+  const kbm = (sched.kbmDates ?? []).filter(meetingRequiresAttendance);
+  if (kbm.length === 0) return null;
+  const activeMatch = kbm.find((k) => k.week === sched.activeWeek);
+  const target = activeMatch ?? kbm.find((k) => k.week === computeActiveWeek(kbm)) ?? kbm[0];
+  return target ? { w: target.week, d: dateToIso(target.date) } : null;
+}
 
 type Schedule = {
   _id: string;
@@ -81,15 +92,15 @@ function AttendanceContent() {
     (schedule) => schedule._id === selectedScheduleId,
   );
   const meetingOptions = useMemo(() => {
-    const meetings = selectedSchedule?.kbmDates ?? [];
+    const meetings = (selectedSchedule?.kbmDates ?? []).filter(meetingRequiresAttendance);
     const monthFormatter = new Intl.DateTimeFormat("id-ID", {
       timeZone: "Asia/Jakarta",
       month: "long",
       year: "numeric",
     });
 
-    // Hanya pekan yang sudah mulai + 1 pekan terdekat berikutnya (disabled) —
-    // sembunyikan sisa pekan future biar dropdown gak panjang.
+    // Hanya pekan non-libur yang sudah mulai + 1 pekan terdekat berikutnya (disabled) —
+    // sembunyikan pekan Libur dan sisa pekan future biar dropdown gak panjang.
     return limitToStartedMeetings(meetings).map((meeting) => {
       const isoDate = dateToIso(meeting.date);
       const isFuture = isFutureDate(meeting.date);
@@ -100,6 +111,10 @@ function AttendanceContent() {
       };
     });
   }, [selectedSchedule]);
+  const selectedMeeting = selectedSchedule?.kbmDates?.find(
+    (meeting) => meeting.week === week && dateToIso(meeting.date) === date
+  );
+  const isSelectedMeetingHoliday = isHolidayMeeting(selectedMeeting);
 
   // Auto-dismiss notif setelah 3 detik (success) / 5 detik (error)
   useEffect(() => {
@@ -154,14 +169,9 @@ function AttendanceContent() {
     if (schedules.length > 0) {
       const activeSchedules = schedules.filter((s) => s.semester === semester);
 
-      // Helper: pick default pertemuan untuk schedule (activeWeek atau kbmDates[0])
+      // Helper: pick default pertemuan non-libur untuk schedule
       const pickDefault = (sched: Schedule): { w: number; d: string } | null => {
-        const kbm = sched.kbmDates ?? [];
-        const target = kbm.find((k) => k.week === sched.activeWeek) ?? kbm[0];
-        if (target) {
-          return { w: target.week, d: dateToIso(target.date) };
-        }
-        return null;
+        return pickDefaultAttendanceMeeting(sched);
       };
 
       // Priority: query param scheduleId (auto-fill dari timeline) → first active schedule
@@ -170,8 +180,11 @@ function AttendanceContent() {
         if (fromQuery) {
           const timer = setTimeout(() => {
             setSelectedScheduleId(fromQuery._id);
-            // qsWeek/qsDate sudah di-init dari URL → kalau gak ada, fallback default
-            if (!qsWeek) {
+            const qsMeeting = qsWeek
+              ? fromQuery.kbmDates?.find((k) => k.week === parseInt(qsWeek, 10))
+              : undefined;
+            // Kalau URL gak bawa week, atau menunjuk pekan Libur, fallback ke pekan non-libur aktif
+            if (!qsWeek || isHolidayMeeting(qsMeeting)) {
               const def = pickDefault(fromQuery);
               if (def) {
                 setWeek(def.w);
@@ -263,6 +276,10 @@ function AttendanceContent() {
   );
 
   const handleSave = async () => {
+    if (isSelectedMeetingHoliday) {
+      setMessage({ type: "error", text: "Pertemuan ini ditandai Libur dan tidak memerlukan presensi." });
+      return;
+    }
     setSaving(true);
     setMessage(null);
 
@@ -327,12 +344,10 @@ function AttendanceContent() {
                 setSelectedScheduleId(scheduleId);
                 const sched = schedules.find((schedule) => schedule._id === scheduleId);
                 if (sched) {
-                  // Auto-pick pertemuan: prioritas activeWeek, fallback first kbmDate
-                  const kbm = sched.kbmDates ?? [];
-                  const target = kbm.find((k) => k.week === sched.activeWeek) ?? kbm[0];
-                  if (target) {
-                    setWeek(target.week);
-                    setDate(dateToIso(target.date));
+                  const def = pickDefaultAttendanceMeeting(sched);
+                  if (def) {
+                    setWeek(def.w);
+                    setDate(def.d);
                   } else {
                     setWeek(sched.activeWeek || 1);
                   }

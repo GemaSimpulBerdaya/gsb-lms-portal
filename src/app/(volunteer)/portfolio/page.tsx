@@ -6,6 +6,13 @@ import styles from "./portfolio.module.css";
 import { getErrorMessage } from "@/lib/errors";
 import { compressDataUrl, dataUrlToFile } from "@/utils/image";
 import { uploadFiles } from "@/lib/uploadthing";
+import {
+  getPortfolioExternalLink,
+  getPortfolioPhotos,
+  isGoogleDriveUrl,
+  isValidHttpUrl,
+  normalizeExternalLinkInput,
+} from "@/lib/portfolioMedia";
 import { getCurrentSemester, formatSemester } from "@/utils/formatters";
 import { useSemesterLabels } from "@/hooks/useSemesterLabels";
 import { useDialog } from "@/components/ui/DialogProvider";
@@ -43,6 +50,7 @@ type PortfolioItem = {
   description?: string;
   fileUrl: string;
   fileUrls?: string[];
+  externalLink?: string;
   thumbnailUrl?: string;
   storageType: string;
   week?: number;
@@ -423,7 +431,11 @@ function StudentPortfolioModal({
     title: string;
   } | null>(null);
   const totalPhotos = items.reduce(
-    (total, item) => total + (item.fileUrls?.length || (item.fileUrl ? 1 : 0)),
+    (total, item) => total + getPortfolioPhotos(item).length,
+    0
+  );
+  const totalLinks = items.reduce(
+    (total, item) => total + (getPortfolioExternalLink(item) ? 1 : 0),
     0
   );
 
@@ -438,7 +450,9 @@ function StudentPortfolioModal({
           <div>
             <h2 className={styles.modalTitle}>{student.name}</h2>
             <p className={styles.modalDesc}>
-              {student.region} · {student.fase} · {items.length} karya · {totalPhotos} foto
+              {student.region} · {student.fase} · {items.length} karya
+              {totalPhotos > 0 ? ` · ${totalPhotos} foto` : ""}
+              {totalLinks > 0 ? ` · ${totalLinks} link` : ""}
             </p>
           </div>
           <button className={styles.modalSubmit} style={{ flex: "0 0 auto" }} onClick={onAddNew}>
@@ -451,27 +465,40 @@ function StudentPortfolioModal({
         ) : (
           <div className={styles.detailGrid}>
             {items.map((it) => {
-              const itemPhotos = it.fileUrls?.length ? it.fileUrls : [it.fileUrl];
-              const isImg =
-                it.thumbnailUrl ||
-                /\.(png|jpe?g|gif|webp)(\?|$)/i.test(itemPhotos[0]);
-              const previewSrc = it.thumbnailUrl || (isImg ? itemPhotos[0] : "");
+              const itemPhotos = getPortfolioPhotos(it);
+              const externalLink = getPortfolioExternalLink(it);
+              const previewSrc = itemPhotos[0] || "";
+              const isDrive = isGoogleDriveUrl(externalLink);
               return (
                 <div key={it._id} className={styles.detailCard}>
-                  <button
-                    type="button"
-                    className={styles.detailThumb}
-                    onClick={() => previewSrc && setPhotoViewer({ photos: itemPhotos, index: 0, title: it.title })}
-                    disabled={!previewSrc}
-                    aria-label={`Perbesar foto ${it.title}`}
-                  >
-                    {previewSrc ? (
-                      // eslint-disable-next-line @next/next/no-img-element
+                  {previewSrc ? (
+                    <button
+                      type="button"
+                      className={styles.detailThumb}
+                      onClick={() => setPhotoViewer({ photos: itemPhotos, index: 0, title: it.title })}
+                      aria-label={`Perbesar foto ${it.title}`}
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img src={previewSrc} alt={it.title} />
-                    ) : (
-                      <span>📁 link</span>
-                    )}
-                  </button>
+                    </button>
+                  ) : externalLink ? (
+                    <a
+                      href={externalLink}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={`${styles.detailThumb} ${styles.detailThumbLink}`}
+                      aria-label={`Buka link ${it.title}`}
+                    >
+                      <span className={styles.detailThumbLinkIcon}>🔗</span>
+                      <span className={styles.detailThumbLinkLabel}>
+                        {isDrive ? "Google Drive" : "Link Eksternal"}
+                      </span>
+                    </a>
+                  ) : (
+                    <div className={styles.detailThumb}>
+                      <span>Tanpa preview</span>
+                    </div>
+                  )}
                   <div className={styles.detailBody}>
                     <div className={styles.badgeRow}>
                       <span className={`${styles.badge} ${styles.badgeKarya}`}>Karya</span>
@@ -485,6 +512,11 @@ function StudentPortfolioModal({
                           {itemPhotos.length} foto
                         </span>
                       )}
+                      {externalLink && (
+                        <span className={`${styles.badge} ${styles.badgeLink}`}>
+                          {isDrive ? "Google Drive" : "Link"}
+                        </span>
+                      )}
                     </div>
                     <div className={styles.cardTitle}>{it.title}</div>
                     {it.description && (
@@ -493,13 +525,25 @@ function StudentPortfolioModal({
                       </div>
                     )}
                     <div className={styles.cardActions} style={{ padding: "10px 0 0" }}>
-                      <button
-                        type="button"
-                        className={styles.linkBtn}
-                        onClick={() => setPhotoViewer({ photos: itemPhotos, index: 0, title: it.title })}
-                      >
-                        Lihat Foto
-                      </button>
+                      {itemPhotos.length > 0 && (
+                        <button
+                          type="button"
+                          className={styles.linkBtn}
+                          onClick={() => setPhotoViewer({ photos: itemPhotos, index: 0, title: it.title })}
+                        >
+                          Lihat Foto
+                        </button>
+                      )}
+                      {externalLink && (
+                        <a
+                          href={externalLink}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className={styles.linkBtnDrive}
+                        >
+                          {isDrive ? "Buka Drive ↗" : "Buka Link ↗"}
+                        </a>
+                      )}
                       <button
                         className={styles.deleteBtn}
                         onClick={() => onDelete(it._id)}
@@ -576,6 +620,7 @@ function PortfolioFormModal({
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [photos, setPhotos] = useState<string[]>([]);
+  const [externalLink, setExternalLink] = useState("");
   const [week, setWeek] = useState<string>(String(schedule.activeWeek || ""));
   const [date, setDate] = useState<string>("");
   const [submitting, setSubmitting] = useState(false);
@@ -615,29 +660,43 @@ function PortfolioFormModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || photos.length === 0) {
-      onError("Judul dan foto wajib diisi.");
+    const normalizedLink = normalizeExternalLinkInput(externalLink);
+    if (!title.trim()) {
+      onError("Judul karya wajib diisi.");
+      return;
+    }
+    if (photos.length === 0 && !normalizedLink) {
+      onError("Unggah minimal 1 foto atau isi link Google Drive.");
+      return;
+    }
+    if (normalizedLink && !isValidHttpUrl(normalizedLink)) {
+      onError("Link Google Drive harus berupa URL http:// atau https:// yang valid.");
       return;
     }
     setSubmitting(true);
     try {
-      const files = photos.map((photo, index) =>
-        dataUrlToFile(photo, `karya-${student._id}-${Date.now()}-${index + 1}.jpg`)
-      );
-      const uploaded = await uploadFiles("portfolioFile", { files });
-      const fileUrls = uploaded.map((file) => file.ufsUrl).filter(Boolean);
-      if (fileUrls.length !== files.length) throw new Error("Foto gagal di-upload.");
+      let fileUrls: string[] = [];
+      if (photos.length > 0) {
+        const files = photos.map((photo, index) =>
+          dataUrlToFile(photo, `karya-${student._id}-${Date.now()}-${index + 1}.jpg`)
+        );
+        const uploaded = await uploadFiles("portfolioFile", { files });
+        fileUrls = uploaded.map((file) => file.ufsUrl).filter(Boolean);
+        if (fileUrls.length !== files.length) throw new Error("Foto gagal di-upload.");
+      }
 
+      const hasPhotos = fileUrls.length > 0;
       const body: Record<string, unknown> = {
         studentId: student._id,
         scheduleId: schedule._id,
         title: title.trim(),
         description: description.trim() || undefined,
-        fileUrl: fileUrls[0],
+        fileUrl: hasPhotos ? fileUrls[0] : normalizedLink,
         fileUrls,
-        thumbnailUrl: fileUrls[0],
-        mimeHint: "image/jpeg",
-        storageType: "UPLOADTHING",
+        externalLink: normalizedLink || undefined,
+        thumbnailUrl: hasPhotos ? fileUrls[0] : undefined,
+        mimeHint: hasPhotos ? "image/jpeg" : undefined,
+        storageType: hasPhotos ? "UPLOADTHING" : "EXTERNAL_LINK",
       };
       if (week) body.week = Number(week);
       if (date) body.date = date;
@@ -687,7 +746,26 @@ function PortfolioFormModal({
           </div>
 
           <div className={styles.field}>
-            <label className={styles.label}>Foto Karya</label>
+            <label className={styles.label}>
+              Link Google Drive <span className={styles.labelOptional}>(Opsional)</span>
+            </label>
+            <input
+              type="text"
+              inputMode="url"
+              className={styles.modalInput}
+              value={externalLink}
+              onChange={(e) => setExternalLink(e.target.value)}
+              placeholder="https://drive.google.com/..."
+            />
+            <span className={styles.photoHint}>
+              Tempel link Google Drive jika karya berupa file, video, atau folder Drive. Jika diisi, foto tidak wajib.
+            </span>
+          </div>
+
+          <div className={styles.field}>
+            <label className={styles.label}>
+              Foto Karya <span className={styles.labelOptional}>(Opsional)</span>
+            </label>
             <input
               ref={fileInputRef}
               type="file"
@@ -719,7 +797,9 @@ function PortfolioFormModal({
                 </button>
               </div>
             )}
-            <span className={styles.photoHint}>{photos.length}/4 foto · maksimal 8MB per foto.</span>
+            <span className={styles.photoHint}>
+              {photos.length}/4 foto · maks. 8MB/foto. Minimal isi foto karya atau link Google Drive.
+            </span>
           </div>
 
           <div className={styles.fieldRow}>

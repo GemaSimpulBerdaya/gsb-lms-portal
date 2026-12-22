@@ -5,24 +5,9 @@ import { withVolunteer } from "@/lib/apiAuth";
 import StudentPortfolio from "@/models/StudentPortfolio";
 import { Schedule } from "@/models/Schedule";
 import { getActiveSemester } from "@/lib/semester";
+import { isValidHttpUrl, normalizeExternalLinkInput } from "@/lib/portfolioMedia";
 
 const VALID_STORAGE = ["EXTERNAL_LINK", "CLOUDINARY", "S3", "UPLOADTHING"] as const;
-
-/**
- * Validasi URL ringan: harus http(s) dan tidak boleh kosong.
- * Untuk EXTERNAL_LINK kita longgar — yang penting parse-able.
- */
-function isValidUrl(raw: unknown): raw is string {
-  if (typeof raw !== "string") return false;
-  const s = raw.trim();
-  if (!s) return false;
-  try {
-    const u = new URL(s);
-    return u.protocol === "http:" || u.protocol === "https:";
-  } catch {
-    return false;
-  }
-}
 
 
 /**
@@ -95,6 +80,7 @@ export const POST = withVolunteer(async (request, session) => {
     title,
     fileUrl,
     fileUrls,
+    externalLink: rawExternalLink,
     description,
     week,
     date,
@@ -114,7 +100,7 @@ export const POST = withVolunteer(async (request, session) => {
     return NextResponse.json({ error: "title wajib diisi" }, { status: 400 });
   }
   const normalizedFileUrls = Array.isArray(fileUrls)
-    ? fileUrls.filter(isValidUrl).map((url) => url.trim())
+    ? fileUrls.filter(isValidHttpUrl).map((url) => url.trim())
     : [];
   if (Array.isArray(fileUrls) && normalizedFileUrls.length !== fileUrls.length) {
     return NextResponse.json({ error: "Semua fileUrls harus berupa URL http/https" }, { status: 400 });
@@ -122,17 +108,40 @@ export const POST = withVolunteer(async (request, session) => {
   if (normalizedFileUrls.length > 4) {
     return NextResponse.json({ error: "Maksimal 4 foto per karya" }, { status: 400 });
   }
-  const primaryFileUrl = normalizedFileUrls[0] || fileUrl;
-  if (!isValidUrl(primaryFileUrl)) {
+
+  let normalizedExternalLink: string | undefined;
+  if (rawExternalLink !== undefined && rawExternalLink !== null && String(rawExternalLink).trim() !== "") {
+    if (typeof rawExternalLink !== "string") {
+      return NextResponse.json({ error: "Link Google Drive tidak valid" }, { status: 400 });
+    }
+    const candidate = normalizeExternalLinkInput(rawExternalLink);
+    if (!isValidHttpUrl(candidate)) {
+      return NextResponse.json(
+        { error: "Link Google Drive harus berupa URL http/https yang valid" },
+        { status: 400 }
+      );
+    }
+    normalizedExternalLink = candidate;
+  }
+
+  const normalizedRawFileUrl =
+    typeof fileUrl === "string" && fileUrl.trim()
+      ? normalizeExternalLinkInput(fileUrl)
+      : undefined;
+  const primaryFileUrl =
+    normalizedFileUrls[0] || normalizedExternalLink || normalizedRawFileUrl;
+  if (!isValidHttpUrl(primaryFileUrl)) {
     return NextResponse.json(
-      { error: "fileUrl wajib berupa URL http/https" },
+      { error: "Minimal unggah foto karya atau isi link Google Drive yang valid" },
       { status: 400 }
     );
   }
 
-  const storageType = (typeof rawStorage === "string"
-    ? rawStorage.toUpperCase()
-    : "EXTERNAL_LINK") as (typeof VALID_STORAGE)[number];
+  const storageType = (typeof rawStorage === "string" && rawStorage.trim()
+    ? rawStorage.trim().toUpperCase()
+    : normalizedFileUrls.length > 0
+      ? "UPLOADTHING"
+      : "EXTERNAL_LINK") as (typeof VALID_STORAGE)[number];
   if (!VALID_STORAGE.includes(storageType)) {
     return NextResponse.json(
       { error: `storageType tidak valid. Pilihan: ${VALID_STORAGE.join(", ")}` },
@@ -140,7 +149,7 @@ export const POST = withVolunteer(async (request, session) => {
     );
   }
 
-  if (thumbnailUrl !== undefined && thumbnailUrl !== "" && !isValidUrl(thumbnailUrl)) {
+  if (thumbnailUrl !== undefined && thumbnailUrl !== "" && !isValidHttpUrl(thumbnailUrl)) {
     return NextResponse.json({ error: "thumbnailUrl tidak valid" }, { status: 400 });
   }
 
@@ -185,6 +194,15 @@ export const POST = withVolunteer(async (request, session) => {
     parsedDate = d;
   }
 
+  const savedFileUrls =
+    normalizedFileUrls.length > 0
+      ? normalizedFileUrls
+      : storageType === "EXTERNAL_LINK"
+        ? []
+        : [primaryFileUrl.trim()];
+  const savedExternalLink =
+    normalizedExternalLink || (storageType === "EXTERNAL_LINK" ? primaryFileUrl.trim() : undefined);
+
   const item = await StudentPortfolio.create({
     studentId,
     scheduleId,
@@ -196,7 +214,8 @@ export const POST = withVolunteer(async (request, session) => {
     description: typeof description === "string" ? description.trim() : undefined,
     storageType,
     fileUrl: primaryFileUrl.trim(),
-    fileUrls: normalizedFileUrls.length > 0 ? normalizedFileUrls : [primaryFileUrl.trim()],
+    fileUrls: savedFileUrls,
+    externalLink: savedExternalLink,
     thumbnailUrl:
       typeof thumbnailUrl === "string" && thumbnailUrl.trim()
         ? thumbnailUrl.trim()
@@ -207,11 +226,13 @@ export const POST = withVolunteer(async (request, session) => {
   });
 
   // Next dev mempertahankan model Mongoose lama saat schema berubah lewat HMR.
-  // Tulis array lewat collection agar multi-foto langsung tersimpan tanpa
-  // menunggu restart dev server; pada proses baru ini idempotent.
+  // Tulis field baru lewat collection agar multi-foto & externalLink langsung tersimpan
+  // tanpa menunggu restart dev server; pada proses baru ini idempotent.
+  const patchFields: Record<string, unknown> = { fileUrls: savedFileUrls };
+  if (savedExternalLink) patchFields.externalLink = savedExternalLink;
   await StudentPortfolio.collection.updateOne(
     { _id: item._id },
-    { $set: { fileUrls: normalizedFileUrls.length > 0 ? normalizedFileUrls : [primaryFileUrl.trim()] } }
+    { $set: patchFields }
   );
 
   return NextResponse.json(
@@ -219,7 +240,8 @@ export const POST = withVolunteer(async (request, session) => {
       message: "Portofolio tersimpan",
       item: {
         ...item.toObject(),
-        fileUrls: normalizedFileUrls.length > 0 ? normalizedFileUrls : [primaryFileUrl.trim()],
+        fileUrls: savedFileUrls,
+        ...(savedExternalLink ? { externalLink: savedExternalLink } : {}),
       },
     },
     { status: 201 }

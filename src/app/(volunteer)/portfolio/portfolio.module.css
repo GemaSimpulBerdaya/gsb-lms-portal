@@ -357,6 +357,13 @@
   letter-spacing: 0.5px;
 }
 
+.labelOptional {
+  font-weight: 500;
+  color: #9ca3af;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
 .modalInput {
   width: 100%;
   padding: 11px 14px;
@@ -523,6 +530,29 @@
 
 .detailThumb:disabled { cursor: default; }
 
+.detailThumbLink {
+  flex-direction: column;
+  gap: 6px;
+  text-decoration: none;
+  background: linear-gradient(135deg, #f0fdf4 0%, #eff6ff 100%);
+  color: #166534;
+  cursor: pointer;
+}
+
+.detailThumbLink:hover {
+  background: linear-gradient(135deg, #dcfce7 0%, #dbeafe 100%);
+}
+
+.detailThumbLinkIcon {
+  font-size: 24px;
+  line-height: 1;
+}
+
+.detailThumbLinkLabel {
+  font-size: 12px;
+  font-weight: 700;
+}
+
 .detailThumb img {
   width: 100%;
   height: 100%;
@@ -574,6 +604,11 @@
   color: #6b7280;
 }
 
+.badgeLink {
+  background: #dcfce7;
+  color: #166534;
+}
+
 .cardActions {
   display: flex;
   gap: 6px;
@@ -596,6 +631,23 @@
 
 .linkBtn:hover {
   background: #f3f4f6;
+}
+
+.linkBtnDrive {
+  flex: 1;
+  text-align: center;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: #f0fdf4;
+  color: #166534;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  border: 1px solid #bbf7d0;
+}
+
+.linkBtnDrive:hover {
+  background: #dcfce7;
 }
 
 .photoViewerOverlay {

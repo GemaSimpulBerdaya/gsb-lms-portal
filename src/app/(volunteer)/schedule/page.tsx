@@ -8,6 +8,7 @@ import Modal from "@/components/ui/Modal/Modal";
 import VolunteerFilterPanel from "@/components/volunteer/VolunteerFilterPanel/VolunteerFilterPanel";
 import VolunteerFilterSelect from "@/components/volunteer/VolunteerFilterSelect/VolunteerFilterSelect";
 import { getCurrentSemester, formatSemester, dateToIso } from "@/utils/formatters";
+import { isHolidayMeeting, meetingRequiresGrades } from "@/lib/schedule";
 import { useSemesterLabels } from "@/hooks/useSemesterLabels";
 import MeetingsGenerator, { KbmDate, TeamMemberOption } from "./_components/MeetingsGenerator";
 import RescheduleModal from "./_components/RescheduleModal";
@@ -32,6 +33,8 @@ type Schedule = {
     kbmDates?: {
         week: number;
         date: string;
+        meetingType?: string;
+        requiresGrades?: boolean;
         topic?: string;
         petugas?: string[];
         originalDate?: string;
@@ -85,12 +88,16 @@ function getMeetingStatus(iso: string): "past" | "current" | "future" {
  */
 function getCompletionStatus(
     completion: CompletionEntry | undefined,
-    meetingStatus: "past" | "current" | "future"
+    meetingStatus: "past" | "current" | "future",
+    needsGrades = true
 ): "complete" | "partial" | "empty" | "n/a" {
     if (meetingStatus === "future") return "n/a";
     if (!completion) return "empty";
-    const filled = [completion.attendance, completion.grades, completion.documentation].filter(Boolean).length;
-    if (filled === 3) return "complete";
+    const checks = needsGrades
+        ? [completion.attendance, completion.grades, completion.documentation]
+        : [completion.attendance, completion.documentation];
+    const filled = checks.filter(Boolean).length;
+    if (filled === checks.length) return "complete";
     if (filled === 0) return "empty";
     return "partial";
 }
@@ -797,20 +804,28 @@ export default function SchedulePage() {
 
                                                         // Compute past summary (filled vs total)
                                                         const pastFilled = pastHidden.filter((k) => {
+                                                            if (isHolidayMeeting(k)) return true;
                                                             const c = s.completionByWeek?.[k.week];
-                                                            return c?.attendance && c?.grades && c?.documentation;
+                                                            const needsGrades = meetingRequiresGrades(k);
+                                                            return Boolean(c?.attendance) && (!needsGrades || Boolean(c?.grades)) && Boolean(c?.documentation);
                                                         }).length;
                                                         const pastIncomplete = pastHidden.length - pastFilled;
 
                                                         const renderItem = (k: typeof sortedKbm[number]) => {
                                                             const status = getMeetingStatus(k.date);
+                                                            const isHoliday = isHolidayMeeting(k);
                                                             const completion = s.completionByWeek?.[k.week];
-                                                            const compStatus = getCompletionStatus(completion, status);
+                                                            const needsGrades = meetingRequiresGrades(k);
+                                                            const totalActivities = needsGrades ? 3 : 2;
+                                                            const compStatus = isHoliday
+                                                                ? "n/a"
+                                                                : getCompletionStatus(completion, status, needsGrades);
                                                             const meetingKey = `${s._id}:${k.week}`;
-                                                            const isExpanded = expandedMeeting === meetingKey;
+                                                            const isExpanded = !isHoliday && expandedMeeting === meetingKey;
 
                                                             let cls: string;
-                                                            if (status === "future") cls = styles.timelineItemFuture;
+                                                            if (isHoliday) cls = styles.timelineItemFuture;
+                                                            else if (status === "future") cls = styles.timelineItemFuture;
                                                             else if (status === "current") cls = styles.timelineItemCurrent;
                                                             else if (compStatus === "complete") cls = styles.timelineItemComplete;
                                                             else cls = styles.timelineItemPast;
@@ -819,7 +834,10 @@ export default function SchedulePage() {
 
                                                             let pillText: string;
                                                             let pillClass: string;
-                                                            if (status === "current") {
+                                                            if (isHoliday) {
+                                                                pillText = "Libur";
+                                                                pillClass = styles.statusPillHoliday;
+                                                            } else if (status === "current") {
                                                                 pillText = "Minggu Ini";
                                                                 pillClass = styles.statusPillCurrent;
                                                             } else if (status === "future") {
@@ -829,8 +847,11 @@ export default function SchedulePage() {
                                                                 pillText = "✓ Selesai";
                                                                 pillClass = styles.statusPillComplete;
                                                             } else if (compStatus === "partial") {
-                                                                const filled = [completion?.attendance, completion?.grades, completion?.documentation].filter(Boolean).length;
-                                                                pillText = `${filled}/3 Lengkap`;
+                                                                const filled = (needsGrades
+                                                                    ? [completion?.attendance, completion?.grades, completion?.documentation]
+                                                                    : [completion?.attendance, completion?.documentation]
+                                                                ).filter(Boolean).length;
+                                                                pillText = `${filled}/${totalActivities} Lengkap`;
                                                                 pillClass = styles.statusPillPartial;
                                                             } else {
                                                                 pillText = "Belum diisi";
@@ -849,7 +870,7 @@ export default function SchedulePage() {
                                                                 key={`${k.week}-${k.date}`}
                                                                 className={`${styles.timelineItem} ${cls} ${isExpanded ? styles.timelineItemExpanded : ""}`}
                                                                 onClick={() => {
-                                                                    if (status === "future") return;
+                                                                    if (status === "future" || isHoliday) return;
                                                                     setExpandedMeeting(isExpanded ? null : meetingKey);
                                                                 }}
                                                             >
@@ -900,15 +921,17 @@ export default function SchedulePage() {
                                                                 <div className={styles.timelineRight}>
                                                                     <span className={`${styles.statusPill} ${pillClass}`}>
                                                                         {pillText}
-                                                                        {status !== "future" && status !== "current" && (
+                                                                        {!isHoliday && status !== "future" && status !== "current" && (
                                                                             <span className={styles.progressDots}>
                                                                                 <span className={`${styles.dot} ${completion?.attendance ? styles.dotFilled : ""}`} />
-                                                                                <span className={`${styles.dot} ${completion?.grades ? styles.dotFilled : ""}`} />
+                                                                                {needsGrades && (
+                                                                                    <span className={`${styles.dot} ${completion?.grades ? styles.dotFilled : ""}`} />
+                                                                                )}
                                                                                 <span className={`${styles.dot} ${completion?.documentation ? styles.dotFilled : ""}`} />
                                                                             </span>
                                                                         )}
                                                                     </span>
-                                                                    {status !== "future" && (
+                                                                    {!isHoliday && status !== "future" && (
                                                                         <span className={`${styles.timelineChevron} ${isExpanded ? styles.timelineChevronOpen : ""}`}>▾</span>
                                                                     )}
                                                                 </div>
@@ -920,7 +943,7 @@ export default function SchedulePage() {
                                                                             <span className={styles.actionPanelTitle}>
                                                                                 {compStatus === "complete"
                                                                                     ? "Pertemuan ini sudah selesai"
-                                                                                    : "Lengkapi 3 aktivitas berikut"}
+                                                                                    : `Lengkapi ${totalActivities} aktivitas berikut`}
                                                                             </span>
                                                                             <a
                                                                                 className={styles.materialLink}
@@ -948,23 +971,25 @@ export default function SchedulePage() {
                                                                                     {completion?.attendance ? "Lihat" : "Isi sekarang →"}
                                                                                 </span>
                                                                             </a>
-                                                                            <a
-                                                                                href={`/evaluation?${qs}`}
-                                                                                className={`${styles.actionRow} ${completion?.grades ? styles.actionRowDone : ""}`}
-                                                                            >
-                                                                                <span className={styles.actionCheck}>{completion?.grades ? "✓" : ""}</span>
-                                                                                <div className={styles.actionInfo}>
-                                                                                    <div className={styles.actionLabel}>Penilaian (TUGAS)</div>
-                                                                                    <div className={styles.actionDesc}>
-                                                                                        {completion?.grades
-                                                                                            ? `Tercatat · ${completion.gradesCount ?? 0} siswa dinilai`
-                                                                                            : "Belum diinput · auto-fill pekan"}
+                                                                            {needsGrades && (
+                                                                                <a
+                                                                                    href={`/evaluation?${qs}`}
+                                                                                    className={`${styles.actionRow} ${completion?.grades ? styles.actionRowDone : ""}`}
+                                                                                >
+                                                                                    <span className={styles.actionCheck}>{completion?.grades ? "✓" : ""}</span>
+                                                                                    <div className={styles.actionInfo}>
+                                                                                        <div className={styles.actionLabel}>Penilaian (TUGAS)</div>
+                                                                                        <div className={styles.actionDesc}>
+                                                                                            {completion?.grades
+                                                                                                ? `Tercatat · ${completion.gradesCount ?? 0} siswa dinilai`
+                                                                                                : "Belum diinput · auto-fill pekan"}
+                                                                                        </div>
                                                                                     </div>
-                                                                                </div>
-                                                                                <span className={styles.actionCta}>
-                                                                                    {completion?.grades ? "Lihat" : "Isi sekarang →"}
-                                                                                </span>
-                                                                            </a>
+                                                                                    <span className={styles.actionCta}>
+                                                                                        {completion?.grades ? "Lihat" : "Isi sekarang →"}
+                                                                                    </span>
+                                                                                </a>
+                                                                            )}
                                                                             <a
                                                                                 href={`/reporting?${qs}`}
                                                                                 className={`${styles.actionRow} ${completion?.documentation ? styles.actionRowDone : ""}`}

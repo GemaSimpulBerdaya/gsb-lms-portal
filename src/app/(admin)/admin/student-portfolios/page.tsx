@@ -2,10 +2,15 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Image from "next/image";
-import { ChevronLeft, ChevronRight, Images, Search } from "lucide-react";
+import { ChevronLeft, ChevronRight, ExternalLink, Images, Link2, Search } from "lucide-react";
 import AdminFilterSelect from "@/components/admin/ui/AdminFilterSelect/AdminFilterSelect";
 import AdminPagination from "@/components/admin/ui/AdminPagination";
 import Spinner from "@/components/ui/Spinner/Spinner";
+import {
+  getPortfolioExternalLink,
+  getPortfolioPhotos,
+  isGoogleDriveUrl,
+} from "@/lib/portfolioMedia";
 import { formatSemester, getCurrentSemester } from "@/utils/formatters";
 import { useSemesterLabels } from "@/hooks/useSemesterLabels";
 import styles from "./studentPortfolios.module.css";
@@ -22,15 +27,17 @@ type PortfolioItem = {
   semester: string;
   region: string;
   fase: string;
+  storageType?: string;
   fileUrl: string;
   fileUrls?: string[];
+  externalLink?: string;
+  thumbnailUrl?: string;
   week?: number;
   date?: string;
   createdAt: string;
 };
 type Option = { _id: string; name?: string; region: string; fase: string };
 
-const photosOf = (item: PortfolioItem) => item.fileUrls?.length ? item.fileUrls : [item.fileUrl];
 const populated = <T,>(value: T | string): T | null => typeof value === "string" ? null : value;
 
 export default function AdminStudentPortfoliosPage() {
@@ -125,8 +132,8 @@ export default function AdminStudentPortfoliosPage() {
                 <th>Pekan</th>
                 <th>Tanggal</th>
                 <th>Pengunggah</th>
-                <th>Foto</th>
-                <th>Jumlah Foto</th>
+                <th>Media</th>
+                <th>Lampiran</th>
                 <th>Aksi</th>
               </tr>
             </thead>
@@ -134,7 +141,9 @@ export default function AdminStudentPortfoliosPage() {
               {items.map((item) => {
                 const student = populated<Person>(item.studentId);
                 const team = populated<Person>(item.teamAccountId);
-                const photos = photosOf(item);
+                const photos = getPortfolioPhotos(item);
+                const externalLink = getPortfolioExternalLink(item);
+                const isDrive = isGoogleDriveUrl(externalLink);
                 return (
                   <tr key={item._id}>
                     <td className={styles.titleCell}>{item.title}</td>
@@ -144,11 +153,36 @@ export default function AdminStudentPortfoliosPage() {
                     <td>{item.date ? new Date(item.date).toLocaleDateString("id-ID") : "Tanggal tidak diisi"}</td>
                     <td>{team?.teamName || team?.name || team?.email || "Tim Terhapus"}</td>
                     <td>
-                      <button type="button" className={styles.thumbnail} onClick={() => openDetail(item)} aria-label={`Lihat foto ${item.title}`}>
-                        <Image src={photos[0]} alt="" fill sizes="64px" unoptimized />
-                      </button>
+                      {photos.length > 0 ? (
+                        <button type="button" className={styles.thumbnail} onClick={() => openDetail(item)} aria-label={`Lihat foto ${item.title}`}>
+                          <Image src={photos[0]} alt="" fill sizes="64px" unoptimized />
+                        </button>
+                      ) : externalLink ? (
+                        <button type="button" className={`${styles.thumbnail} ${styles.thumbnailLink}`} onClick={() => openDetail(item)} aria-label={`Lihat link ${item.title}`}>
+                          <Link2 size={18} />
+                        </button>
+                      ) : (
+                        <span>-</span>
+                      )}
                     </td>
-                    <td>{photos.length} foto</td>
+                    <td>
+                      {photos.length > 0 && externalLink ? (
+                        <div className={styles.mediaMeta}>
+                          <span>{photos.length} foto</span>
+                          <a href={externalLink} target="_blank" rel="noopener noreferrer" className={styles.driveBadge}>
+                            {isDrive ? "Drive" : "Link"} <ExternalLink size={11} />
+                          </a>
+                        </div>
+                      ) : photos.length > 0 ? (
+                        `${photos.length} foto`
+                      ) : externalLink ? (
+                        <a href={externalLink} target="_blank" rel="noopener noreferrer" className={styles.driveBadge}>
+                          {isDrive ? "Google Drive" : "Link Eksternal"} <ExternalLink size={11} />
+                        </a>
+                      ) : (
+                        "-"
+                      )}
+                    </td>
                     <td><button type="button" className={styles.detailBtn} onClick={() => openDetail(item)}>Lihat Detail</button></td>
                   </tr>
                 );
@@ -161,22 +195,36 @@ export default function AdminStudentPortfoliosPage() {
       <AdminPagination page={page} totalItems={total} itemsPerPage={15} onPageChange={setPage} />
 
       {selected && (() => {
-        const photos = photosOf(selected);
+        const photos = getPortfolioPhotos(selected);
+        const externalLink = getPortfolioExternalLink(selected);
+        const isDrive = isGoogleDriveUrl(externalLink);
         const student = populated<Person>(selected.studentId);
         const team = populated<Person>(selected.teamAccountId);
         return (
           <div className={styles.overlay} onClick={() => setSelected(null)}>
             <div className={styles.modal} onClick={(event) => event.stopPropagation()}>
               <button type="button" className={styles.closeBtn} onClick={() => setSelected(null)} aria-label="Tutup">×</button>
-              <div className={styles.carousel}>
-                <Image src={photos[photoIndex]} alt={`${selected.title} foto ${photoIndex + 1}`} fill sizes="(max-width: 768px) 100vw, 800px" unoptimized />
-                {photos.length > 1 && <>
-                  <button type="button" className={`${styles.navBtn} ${styles.prev}`} onClick={() => setPhotoIndex((index) => (index - 1 + photos.length) % photos.length)} aria-label="Foto sebelumnya"><ChevronLeft /></button>
-                  <button type="button" className={`${styles.navBtn} ${styles.next}`} onClick={() => setPhotoIndex((index) => (index + 1) % photos.length)} aria-label="Foto berikutnya"><ChevronRight /></button>
-                  <span className={styles.counter}>{photoIndex + 1} / {photos.length}</span>
-                  <div className={styles.dots}>{photos.map((_, index) => <button key={index} type="button" className={index === photoIndex ? styles.dotActive : styles.dot} onClick={() => setPhotoIndex(index)} aria-label={`Foto ${index + 1}`} />)}</div>
-                </>}
-              </div>
+              {photos.length > 0 ? (
+                <div className={styles.carousel}>
+                  <Image src={photos[Math.min(photoIndex, photos.length - 1)]} alt={`${selected.title} foto ${photoIndex + 1}`} fill sizes="(max-width: 768px) 100vw, 800px" unoptimized />
+                  {photos.length > 1 && <>
+                    <button type="button" className={`${styles.navBtn} ${styles.prev}`} onClick={() => setPhotoIndex((index) => (index - 1 + photos.length) % photos.length)} aria-label="Foto sebelumnya"><ChevronLeft /></button>
+                    <button type="button" className={`${styles.navBtn} ${styles.next}`} onClick={() => setPhotoIndex((index) => (index + 1) % photos.length)} aria-label="Foto berikutnya"><ChevronRight /></button>
+                    <span className={styles.counter}>{photoIndex + 1} / {photos.length}</span>
+                    <div className={styles.dots}>{photos.map((_, index) => <button key={index} type="button" className={index === photoIndex ? styles.dotActive : styles.dot} onClick={() => setPhotoIndex(index)} aria-label={`Foto ${index + 1}`} />)}</div>
+                  </>}
+                </div>
+              ) : externalLink ? (
+                <div className={styles.linkHero}>
+                  <div className={styles.linkHeroIcon}><Link2 size={28} /></div>
+                  <p className={styles.linkHeroTitle}>
+                    {isDrive ? "Karya berupa tautan Google Drive" : "Karya berupa tautan eksternal"}
+                  </p>
+                  <a href={externalLink} target="_blank" rel="noopener noreferrer" className={styles.linkHeroBtn}>
+                    {isDrive ? "Buka Google Drive" : "Buka Link Karya"} <ExternalLink size={15} />
+                  </a>
+                </div>
+              ) : null}
               <div className={styles.modalBody}>
                 <h2>{selected.title}</h2>
                 {selected.description && <p>{selected.description}</p>}
@@ -186,6 +234,16 @@ export default function AdminStudentPortfoliosPage() {
                   <div><dt>Pekan / Tanggal</dt><dd>{selected.week ? `Pekan ${selected.week}` : "-"} · {selected.date ? new Date(selected.date).toLocaleDateString("id-ID", { dateStyle: "long" }) : "Tanggal tidak diisi"}</dd></div>
                   <div><dt>Pengunggah</dt><dd>{team?.teamName || team?.name || team?.email || "Tim Terhapus"}</dd></div>
                   <div><dt>Semester</dt><dd>{formatSemester(selected.semester, semesterLabels)}</dd></div>
+                  {externalLink && (
+                    <div>
+                      <dt>{isDrive ? "Link Google Drive" : "Link Karya"}</dt>
+                      <dd>
+                        <a href={externalLink} target="_blank" rel="noopener noreferrer" className={styles.modalDriveLink}>
+                          {externalLink} <ExternalLink size={12} />
+                        </a>
+                      </dd>
+                    </div>
+                  )}
                 </dl>
               </div>
             </div>

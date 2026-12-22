@@ -8,6 +8,7 @@ import Modal from "@/components/ui/Modal/Modal";
 import AdminPagination from "@/components/admin/ui/AdminPagination";
 import VolunteerFilterPanel from "@/components/volunteer/VolunteerFilterPanel/VolunteerFilterPanel";
 import { getErrorMessage } from "@/lib/errors";
+import { computeActiveWeek, meetingRequiresGrades } from "@/lib/schedule";
 import { getCurrentSemester, formatKbmDate, formatKbmDateShort, isFutureDate, formatSubjectLabel, limitToStartedMeetings } from "@/utils/formatters";
 
 import { Lock } from "lucide-react";
@@ -26,8 +27,22 @@ type Student = {
 type KbmDate = {
   week: number;
   date: string;
+  meetingType?: string;
+  requiresGrades?: boolean;
   topic?: string;
 };
+
+function pickDefaultGradableWeek(sched: Schedule, requestedWeek?: string | null): string {
+  const kbm = sched.kbmDates ?? [];
+  const gradable = kbm.filter(meetingRequiresGrades);
+  if (gradable.length === 0) return "";
+  if (requestedWeek && gradable.some((k) => String(k.week) === requestedWeek)) {
+    return requestedWeek;
+  }
+  const activeMatch = gradable.find((k) => k.week === sched.activeWeek);
+  if (activeMatch) return String(activeMatch.week);
+  return String(computeActiveWeek(gradable));
+}
 
 type Schedule = {
   _id: string;
@@ -248,14 +263,13 @@ function InputNilaiContent() {
               setSelectedScheduleId(selectedId);
               const sched = fetchedScheds.find((s: Schedule) => s._id === selectedId);
               if (sched) {
-                if (week) {
+                const defaultWeek = pickDefaultGradableWeek(sched, week);
+                if (defaultWeek) {
+                  setSelectedWeek(defaultWeek);
+                } else if (week) {
                   setSelectedWeek(week);
                 } else {
-                  const kbm = sched.kbmDates ?? [];
-                  const target = kbm.find((k: KbmDate) => k.week === sched.activeWeek) ?? kbm[0];
-                  if (target) {
-                    setSelectedWeek(String(target.week));
-                  }
+                  setSelectedWeek("");
                 }
               }
             }
@@ -322,8 +336,11 @@ function InputNilaiContent() {
   //    terikat selectedWeek (dropdown pekan tidak dirender untuk UAS, jadi sisa
   //    pilihan pekan yang tersembunyi tidak boleh mengunci UAS).
   const kbmList = currentSched?.kbmDates ?? [];
+  const gradableKbmList = kbmList.filter(meetingRequiresGrades);
   const scheduleMissingMeetings = Boolean(currentSched) && kbmList.length === 0;
   const weekBound = selectedType === "TUGAS";
+  const noGradableMeetings = weekBound && Boolean(currentSched) && kbmList.length > 0 && gradableKbmList.length === 0;
+  const isSelectedMeetingNonGraded = weekBound && Boolean(selectedMeeting) && !meetingRequiresGrades(selectedMeeting);
   const isSelectedMeetingFuture = weekBound && selectedMeeting ? isFutureDate(selectedMeeting.date) : false;
   const lastMeeting = kbmList.length > 0
     ? kbmList.reduce((latest, item) =>
@@ -331,9 +348,13 @@ function InputNilaiContent() {
       )
     : undefined;
   const uasWindowLocked = false; // testing: allow UAS input before last meeting date
-  const inputLocked = scheduleMissingMeetings || isSelectedMeetingFuture || uasWindowLocked;
+  const inputLocked = scheduleMissingMeetings || noGradableMeetings || isSelectedMeetingNonGraded || isSelectedMeetingFuture || uasWindowLocked;
   const lockMessage = scheduleMissingMeetings
     ? "Jadwal ini belum memiliki daftar pertemuan. Lengkapi tanggal pertemuan (KBM) di halaman Jadwal terlebih dahulu."
+    : noGradableMeetings
+    ? "Jadwal ini belum memiliki pertemuan KBM yang memerlukan penilaian Minggu Cerdas."
+    : isSelectedMeetingNonGraded && selectedMeeting
+    ? `Pertemuan pekan ${selectedWeek}${selectedMeeting.topic ? ` (${selectedMeeting.topic})` : ""} tidak memerlukan input nilai Minggu Cerdas.`
     : isSelectedMeetingFuture && selectedMeeting
     ? `Input nilai pertemuan pekan ${selectedWeek} tersedia mulai ${formatKbmDate(selectedMeeting.date)}.`
     : uasWindowLocked && lastMeeting
@@ -615,11 +636,7 @@ function InputNilaiContent() {
               setCurrentPage(1);
               const sched = schedules.find((s) => s._id === nextId);
               if (sched) {
-                const kbm = sched.kbmDates ?? [];
-                const target = kbm.find((k) => k.week === sched.activeWeek) ?? kbm[0];
-                if (target) {
-                  setSelectedWeek(String(target.week));
-                }
+                setSelectedWeek(pickDefaultGradableWeek(sched));
               }
             }}
           >
@@ -664,10 +681,16 @@ function InputNilaiContent() {
                   // Fallback: kalau gak ada kbmDates, biarin user input manual
                   return <option value={selectedWeek}>Pekan {selectedWeek}</option>;
                 }
+                // Sembunyikan pertemuan non-KBM (requiresGrades === false, mis. Orientasi,
+                // Libur, Wisata Edukasi, SOS UAS, UAS) agar tidak terinput sebagai Minggu Cerdas.
+                const gradable = list.filter(meetingRequiresGrades);
+                if (gradable.length === 0) {
+                  return <option value="">Tidak ada pekan KBM</option>;
+                }
                 // Hanya pekan yang sudah mulai + 1 pekan terdekat berikutnya
                 // (disabled) — sembunyikan sisa pekan future biar dropdown
                 // gak panjang. Lalu group by bulan biar rapi.
-                const sorted = limitToStartedMeetings(list);
+                const sorted = limitToStartedMeetings(gradable);
                 const monthFmt = new Intl.DateTimeFormat("id-ID", {
                   timeZone: "Asia/Jakarta",
                   month: "long",

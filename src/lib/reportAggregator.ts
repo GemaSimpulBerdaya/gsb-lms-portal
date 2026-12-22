@@ -16,6 +16,8 @@ import { Attendance } from "@/models/Attendance";
 import { Schedule } from "@/models/Schedule";
 import { Settings } from "@/models/Settings";
 import StudentPortfolio, { IStudentPortfolio } from "@/models/StudentPortfolio";
+import { getPortfolioExternalLink, getPortfolioPhotos } from "@/lib/portfolioMedia";
+import { isHolidayMeeting } from "@/lib/schedule";
 import { Report } from "@/models/Report";
 import { MateriAjar } from "@/models/MateriAjar";
 import type { Types } from "mongoose";
@@ -77,6 +79,7 @@ interface ISchedule {
   kbmDates: Array<{
     week: number;
     date: Date;
+    meetingType?: string;
     topic?: string;
     materialLink?: string;
     documentationLink?: string;
@@ -218,15 +221,34 @@ export async function aggregateReports(
 
     const studentPortfolio: PortfolioItem[] = portfolio
       .filter((p) => p.studentId.toString() === student._id.toString())
-      .flatMap((p) => {
-        const urls = p.fileUrls?.length ? p.fileUrls : [p.fileUrl];
-        return urls.map((fileUrl, index) => ({
+      .flatMap<PortfolioItem>((p) => {
+        const photos = getPortfolioPhotos(p);
+        const externalLink = getPortfolioExternalLink(p) || undefined;
+        if (photos.length === 0) {
+          const href = externalLink || p.fileUrl;
+          if (!href) return [];
+          return [
+            {
+              _id: `${String(p._id)}-0`,
+              title: p.title,
+              description: p.description || undefined,
+              fileUrl: href,
+              fileUrls: [],
+              externalLink,
+              thumbnailUrl: undefined,
+              week: typeof p.week === "number" ? p.week : undefined,
+              date: p.date instanceof Date ? p.date : undefined,
+            },
+          ];
+        }
+        return photos.map((photoUrl, index) => ({
           _id: `${String(p._id)}-${index}`,
           title: p.title,
           description: p.description || undefined,
-          fileUrl,
-          fileUrls: urls,
-          thumbnailUrl: fileUrl,
+          fileUrl: externalLink || photoUrl,
+          fileUrls: photos,
+          externalLink,
+          thumbnailUrl: photoUrl,
           week: typeof p.week === "number" ? p.week : undefined,
           date: p.date instanceof Date ? p.date : undefined,
         }));
@@ -285,6 +307,17 @@ export async function aggregateReports(
       );
     }
 
+    const schedKey = `${(student.region || "").toLowerCase()}|${(student.fase || "").toLowerCase()}`;
+    const sched = scheduleMap.get(schedKey);
+    const holidayWeeks = new Set(
+      (sched?.kbmDates || []).filter(isHolidayMeeting).map((k) => k.week)
+    );
+    const asinkronusWeeks = new Set(
+      studentAttendance
+        .filter((a) => a.status === "ASINKRONUS" && typeof a.week === "number")
+        .map((a) => a.week)
+    );
+
     const weeklyGradesMap: Record<number, WeeklyGrade> = {};
     const weeklyCountMap: Record<number, number> = {};
     // Raw list semua pertemuan TUGAS tanpa merge — dipakai di lampiran rapor
@@ -300,6 +333,17 @@ export async function aggregateReports(
     for (const g of studentGrades) {
       const titleUpper = (g.title || "").toUpperCase();
       if (g.type === "TUGAS" && g.week) {
+        const isAllZero =
+          (g.scoreConcept || 0) === 0 &&
+          (g.scoreQuiz || 0) === 0 &&
+          (g.scoreAttitude || 0) === 0 &&
+          (g.score || 0) === 0;
+        // Nilai 0/0/0 pada pekan Libur atau siswa berstatus ASINKRONUS
+        // tidak ikut menjadi pembagi rata-rata / Capaian (%). Jika ada
+        // skor > 0 (mis. tugas asinkronus dikumpulkan), tetap dihitung.
+        if (isAllZero && (holidayWeeks.has(g.week) || asinkronusWeeks.has(g.week))) {
+          continue;
+        }
         const meetingIndex = (weeklyCountMap[g.week] || 0) + 1;
         const meeting: Meeting = {
           week: g.week,
@@ -426,8 +470,6 @@ export async function aggregateReports(
         ? reportRubric.kehadiran.narasiTinggi
         : reportRubric.kehadiran.narasiRendah;
 
-    const schedKey = `${(student.region || "").toLowerCase()}|${(student.fase || "").toLowerCase()}`;
-    const sched = scheduleMap.get(schedKey);
     const kbmDates = (sched?.kbmDates || []).map((k) => {
       if (k.materialLink) return k;
       const date = k.date instanceof Date ? k.date : new Date(k.date);

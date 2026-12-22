@@ -10,6 +10,7 @@ import ToastNotice from "@/components/toast/Toast";
 import { getCurrentSemester, formatSemester } from "@/utils/formatters";
 import { useSemesterLabels } from "@/hooks/useSemesterLabels";
 import { buildTeamMembersByRegion } from "@/lib/scheduleTeamMembers";
+import { normalizeMeetingTypeValue } from "@/lib/schedule";
 import MeetingsGenerator, {
     KbmDate,
     TeamMemberConflicts,
@@ -129,6 +130,7 @@ const LEVEL_COLORS: Record<string, { bg: string; color: string }> = {
 const MEETING_TYPE_LABELS: Record<string, string> = {
     KBM: "KBM",
     OTHER: "Lainnya",
+    LIBUR: "Libur",
 };
 
 function getMeetingTypeLabel(value?: string) {
@@ -137,7 +139,7 @@ function getMeetingTypeLabel(value?: string) {
 }
 
 function normalizeMeetingType(value?: string) {
-    return (value || "KBM").toUpperCase() === "KBM" ? "KBM" : "OTHER";
+    return normalizeMeetingTypeValue(value);
 }
 
 function getModuleCacheKey(region: string, fase: string) {

@@ -7,6 +7,7 @@ import { Schedule } from "@/models/Schedule";
 import type { AnyBulkWriteOperation, Types } from "mongoose";
 import mongoose from "mongoose";
 import { escapeRegex } from "@/lib/regex";
+import { isHolidayMeeting } from "@/lib/schedule";
 
 interface AttendanceUpdate {
   studentId: string;
@@ -36,6 +37,8 @@ interface IAttendanceLean {
 interface IKbmDateLean {
   week: number;
   date: Date;
+  meetingType?: string;
+  topic?: string;
 }
 
 interface IScheduleLean {
@@ -185,6 +188,13 @@ export const POST = withVolunteer(async (request, session) => {
     return NextResponse.json(
       { error: "Pertemuan tidak ditemukan di jadwal ini" },
       { status: 404 }
+    );
+  }
+  if (isHolidayMeeting(kbm)) {
+    const topicLabel = kbm.topic?.trim() ? ` (${kbm.topic.trim()})` : "";
+    return NextResponse.json(
+      { error: `Pertemuan pekan ${parsedWeek}${topicLabel} ditandai Libur dan tidak memerlukan presensi` },
+      { status: 403 }
     );
   }
 

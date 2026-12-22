@@ -1,6 +1,7 @@
 import { Types } from "mongoose";
 import { Schedule } from "@/models/Schedule";
 import type { IKbmDate } from "@/models/Schedule";
+import { meetingRequiresGrades } from "@/lib/schedule";
 import { dateToIso, formatKbmDate, isFutureDate } from "@/utils/formatters";
 
 /**
@@ -75,6 +76,10 @@ export async function validateEvaluationMeeting({
 
   const meeting = kbmDates.find((item) => item.week === parsedWeek);
   if (!meeting) return "Pertemuan tidak ditemukan di jadwal";
+  if (!meetingRequiresGrades(meeting)) {
+    const topicLabel = meeting.topic?.trim() ? ` (${meeting.topic.trim()})` : "";
+    return `Pertemuan pekan ${parsedWeek}${topicLabel} tidak memerlukan input nilai Minggu Cerdas`;
+  }
   if (isFutureDate(meeting.date)) {
     return `Pertemuan pekan ${parsedWeek} belum dimulai`;
   }
