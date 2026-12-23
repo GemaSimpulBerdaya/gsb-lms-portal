@@ -810,6 +810,14 @@ function PageFooter({ name, page }: { name: string; page: string }) {
 // Lampiran 6: Karya Siswa
 function Lampiran6Page({ data }: { data: ReportPayload }) {
   const karya = data.portfolio || [];
+  // Karya yang punya halaman PDF untuk di-embed langsung ke halaman Lampiran 6
+  const embeddedPdfItems = karya.filter(
+    (p) => typeof p.embeddedPdfPages === "number" && p.embeddedPdfPages > 0
+  );
+  // Karya foto / link-only (atau PDF yang gagal di-embed sehingga fallback ke kartu)
+  const cardItems = karya.filter(
+    (p) => !(typeof p.embeddedPdfPages === "number" && p.embeddedPdfPages > 0)
+  );
 
   const Card = ({
     src,
@@ -817,14 +825,12 @@ function Lampiran6Page({ data }: { data: ReportPayload }) {
     title,
     sub,
     isPdf,
-    attachedToPdf,
   }: {
     src: string | null;
     href: string;
     title: string;
     sub?: string;
     isPdf?: boolean;
-    attachedToPdf?: boolean;
   }) => {
     const isDrive = isGoogleDriveUrl(href);
     return (
@@ -851,35 +857,17 @@ function Lampiran6Page({ data }: { data: ReportPayload }) {
           {src ? (
             // eslint-disable-next-line jsx-a11y/alt-text
             <Image src={src} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
-          ) : isPdf ? (
-            <View style={{ alignItems: "center" }}>
-              <Text
-                style={{
-                  fontSize: 12,
-                  fontFamily: "Helvetica-Bold",
-                  color: "#991B1B",
-                  marginBottom: 4,
-                }}
-              >
-                DOKUMEN PDF
-              </Text>
-              <Text style={{ fontSize: 10, color: COLOR.text, textAlign: "center" }}>
-                {attachedToPdf
-                  ? "Seluruh halaman dilampirkan di halaman berikutnya"
-                  : "Klik tautan di bawah untuk membuka dokumen PDF"}
-              </Text>
-            </View>
           ) : (
             <View style={{ alignItems: "center" }}>
               <Text
                 style={{
                   fontSize: 12,
                   fontFamily: "Helvetica-Bold",
-                  color: COLOR.green,
+                  color: isPdf ? "#991B1B" : COLOR.green,
                   marginBottom: 4,
                 }}
               >
-                {isDrive ? "GOOGLE DRIVE" : "LINK EKSTERNAL"}
+                {isPdf ? "DOKUMEN PDF" : isDrive ? "GOOGLE DRIVE" : "LINK EKSTERNAL"}
               </Text>
               <Text style={{ fontSize: 10, color: COLOR.text, textAlign: "center" }}>
                 Klik tautan di bawah untuk membuka karya
@@ -894,11 +882,6 @@ function Lampiran6Page({ data }: { data: ReportPayload }) {
           {sub ? (
             <Text style={{ fontSize: 10, marginBottom: 3 }}>{sub}</Text>
           ) : null}
-          {attachedToPdf && src ? (
-            <Text style={{ fontSize: 10, color: COLOR.green, marginBottom: 3 }}>
-              Seluruh halaman terlampir di akhir rapor
-            </Text>
-          ) : null}
           <Link src={href} style={{ fontSize: 10, color: isPdf ? "#991B1B" : COLOR.green }}>
             {isPdf ? "Buka PDF ->" : isDrive ? "Buka Google Drive ->" : "Buka link ->"}
           </Link>
@@ -907,42 +890,127 @@ function Lampiran6Page({ data }: { data: ReportPayload }) {
     );
   };
 
+  // Susun slot 1 halaman A4 per halaman PDF yang akan di-embed langsung oleh pdf-lib.
+  // Kalau tidak ada kartu foto/link, halaman PDF pertama langsung menempati halaman utama Lampiran 6
+  // tepat di bawah header "Lampiran 6 · Karya Siswa" & judul karya.
+  const embeddedSlots: Array<{
+    key: string;
+    title: string;
+    sub: string;
+    href: string;
+    isPdf: boolean;
+    pageNum: number;
+    totalPages: number;
+    withMainHeader: boolean;
+  }> = [];
+
+  for (const p of embeddedPdfItems) {
+    const count = p.embeddedPdfPages || 0;
+    const href = p.isPdf ? p.fileUrl : p.externalLink || p.fileUrl;
+    const sub = [p.week ? `Pekan ${p.week}` : "", p.date ? fmtDateShort(p.date) : ""]
+      .filter(Boolean)
+      .join(" · ");
+    for (let i = 0; i < count; i += 1) {
+      embeddedSlots.push({
+        key: `${p._id}-slot-${i}`,
+        title: p.title,
+        sub,
+        href,
+        isPdf: Boolean(p.isPdf),
+        pageNum: i + 1,
+        totalPages: count,
+        withMainHeader: cardItems.length === 0 && embeddedSlots.length === 0,
+      });
+    }
+  }
+
   return (
-    <Page size="A4" style={styles.page}>
-      <GridBackground />
-      <Text style={styles.sectionTitle}>Lampiran 6 · Karya Siswa</Text>
-      <View style={styles.hr} />
-      <Text style={[styles.prose, { marginBottom: 4 }]}>
-        Kumpulan karya individu siswa sepanjang semester.
-      </Text>
+    <>
+      {cardItems.length > 0 || embeddedSlots.length === 0 ? (
+        <Page size="A4" style={styles.page}>
+          <GridBackground />
+          <Text style={styles.sectionTitle}>Lampiran 6 · Karya Siswa</Text>
+          <View style={styles.hr} />
+          <Text style={[styles.prose, { marginBottom: 4 }]}>
+            Kumpulan karya individu siswa sepanjang semester.
+          </Text>
 
-      {karya.length === 0 ? (
-        <Text style={[styles.td, { paddingVertical: 8 }]}>Belum ada karya siswa.</Text>
-      ) : (
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-          {karya.map((p) => {
-            const src = p.thumbnailUrl || (isImageFileUrl(p.fileUrl) ? p.fileUrl : null);
-            const href = p.isPdf ? p.fileUrl : p.externalLink || p.fileUrl;
-            const sub = [p.week ? `Pekan ${p.week}` : "", p.date ? fmtDateShort(p.date) : ""]
-              .filter(Boolean)
-              .join(" · ");
-            return (
-              <Card
-                key={p._id}
-                src={src}
-                href={href}
-                title={p.title}
-                sub={sub}
-                isPdf={p.isPdf}
-                attachedToPdf={p.attachedToPdf}
-              />
-            );
-          })}
-        </View>
-      )}
+          {cardItems.length === 0 ? (
+            <Text style={[styles.td, { paddingVertical: 8 }]}>Belum ada karya siswa.</Text>
+          ) : (
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+              {cardItems.map((p) => {
+                const src = p.thumbnailUrl || (isImageFileUrl(p.fileUrl) ? p.fileUrl : null);
+                const href = p.isPdf ? p.fileUrl : p.externalLink || p.fileUrl;
+                const sub = [p.week ? `Pekan ${p.week}` : "", p.date ? fmtDateShort(p.date) : ""]
+                  .filter(Boolean)
+                  .join(" · ");
+                return (
+                  <Card
+                    key={p._id}
+                    src={src}
+                    href={href}
+                    title={p.title}
+                    sub={sub}
+                    isPdf={p.isPdf}
+                  />
+                );
+              })}
+            </View>
+          )}
 
-      <PageFooter name={data.name} page="Lampiran 6" />
-    </Page>
+          <PageFooter name={data.name} page="Lampiran 6" />
+        </Page>
+      ) : null}
+
+      {embeddedSlots.map((slot) => {
+        const isDrive = isGoogleDriveUrl(slot.href);
+        const pageLabel =
+          slot.totalPages > 1 ? `Halaman ${slot.pageNum}/${slot.totalPages}` : "";
+        const metaLine = [slot.sub, pageLabel].filter(Boolean).join(" · ");
+        return (
+          <Page key={slot.key} size="A4" style={styles.page} wrap={false}>
+            <GridBackground />
+            {slot.withMainHeader ? (
+              <>
+                <Text style={styles.sectionTitle}>Lampiran 6 · Karya Siswa</Text>
+                <View style={styles.hr} />
+                <Text style={[styles.prose, { marginBottom: 8 }]}>
+                  Kumpulan karya individu siswa sepanjang semester.
+                </Text>
+              </>
+            ) : null}
+            <View
+              style={{
+                flexDirection: "row",
+                justifyContent: "space-between",
+                alignItems: "baseline",
+                paddingBottom: 6,
+                borderBottomWidth: 0.75,
+                borderBottomColor: COLOR.border,
+              }}
+            >
+              <View style={{ flex: 1, paddingRight: 10 }}>
+                <Text style={{ fontSize: 13, fontFamily: "Helvetica-Bold", color: COLOR.text }}>
+                  {slot.title}
+                </Text>
+                {metaLine ? (
+                  <Text style={{ fontSize: 10, color: COLOR.text }}>{metaLine}</Text>
+                ) : null}
+              </View>
+              <Link
+                src={slot.href}
+                style={{ fontSize: 10, color: slot.isPdf ? "#991B1B" : COLOR.green }}
+              >
+                {slot.isPdf ? "Buka PDF ->" : isDrive ? "Buka Google Drive ->" : "Buka link ->"}
+              </Link>
+            </View>
+            {/* Area kosong di bawah judul diisi langsung oleh halaman PDF lewat pdf-lib embedPage */}
+            <PageFooter name={data.name} page="Lampiran 6" />
+          </Page>
+        );
+      })}
+    </>
   );
 }
 

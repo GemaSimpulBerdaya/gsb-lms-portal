@@ -70,6 +70,8 @@ export type PortfolioItem = {
   thumbnailUrl?: string;
   isPdf?: boolean;
   attachedToPdf?: boolean;
+  /** Jumlah halaman PDF karya yang akan di-embed langsung ke halaman Lampiran 6. */
+  embeddedPdfPages?: number;
   week?: number;
   date?: string | Date;
 };
