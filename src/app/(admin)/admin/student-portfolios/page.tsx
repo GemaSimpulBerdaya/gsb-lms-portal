@@ -2,12 +2,14 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Image from "next/image";
-import { ChevronLeft, ChevronRight, ExternalLink, Images, Link2, Search } from "lucide-react";
+import { ChevronLeft, ChevronRight, ExternalLink, FileText, Images, Link2, Search } from "lucide-react";
 import AdminFilterSelect from "@/components/admin/ui/AdminFilterSelect/AdminFilterSelect";
 import AdminPagination from "@/components/admin/ui/AdminPagination";
 import Spinner from "@/components/ui/Spinner/Spinner";
 import {
+  getGoogleDriveThumbnailUrl,
   getPortfolioExternalLink,
+  getPortfolioPdfs,
   getPortfolioPhotos,
   isGoogleDriveUrl,
 } from "@/lib/portfolioMedia";
@@ -30,8 +32,10 @@ type PortfolioItem = {
   storageType?: string;
   fileUrl: string;
   fileUrls?: string[];
+  pdfUrls?: string[];
   externalLink?: string;
   thumbnailUrl?: string;
+  mimeHint?: string;
   week?: number;
   date?: string;
   createdAt: string;
@@ -142,6 +146,7 @@ export default function AdminStudentPortfoliosPage() {
                 const student = populated<Person>(item.studentId);
                 const team = populated<Person>(item.teamAccountId);
                 const photos = getPortfolioPhotos(item);
+                const pdfs = getPortfolioPdfs(item);
                 const externalLink = getPortfolioExternalLink(item);
                 const isDrive = isGoogleDriveUrl(externalLink);
                 return (
@@ -157,6 +162,10 @@ export default function AdminStudentPortfoliosPage() {
                         <button type="button" className={styles.thumbnail} onClick={() => openDetail(item)} aria-label={`Lihat foto ${item.title}`}>
                           <Image src={photos[0]} alt="" fill sizes="64px" unoptimized />
                         </button>
+                      ) : pdfs.length > 0 ? (
+                        <button type="button" className={`${styles.thumbnail} ${styles.thumbnailPdf}`} onClick={() => openDetail(item)} aria-label={`Lihat PDF ${item.title}`}>
+                          <FileText size={18} />
+                        </button>
                       ) : externalLink ? (
                         <button type="button" className={`${styles.thumbnail} ${styles.thumbnailLink}`} onClick={() => openDetail(item)} aria-label={`Lihat link ${item.title}`}>
                           <Link2 size={18} />
@@ -166,22 +175,20 @@ export default function AdminStudentPortfoliosPage() {
                       )}
                     </td>
                     <td>
-                      {photos.length > 0 && externalLink ? (
-                        <div className={styles.mediaMeta}>
-                          <span>{photos.length} foto</span>
-                          <a href={externalLink} target="_blank" rel="noopener noreferrer" className={styles.driveBadge}>
-                            {isDrive ? "Drive" : "Link"} <ExternalLink size={11} />
+                      <div className={styles.mediaMeta}>
+                        {photos.length > 0 && <span>{photos.length} foto</span>}
+                        {pdfs.length > 0 && (
+                          <a href={pdfs[0]} target="_blank" rel="noopener noreferrer" className={styles.pdfBadge}>
+                            {pdfs.length > 1 ? `${pdfs.length} PDF` : "PDF"} <ExternalLink size={11} />
                           </a>
-                        </div>
-                      ) : photos.length > 0 ? (
-                        `${photos.length} foto`
-                      ) : externalLink ? (
-                        <a href={externalLink} target="_blank" rel="noopener noreferrer" className={styles.driveBadge}>
-                          {isDrive ? "Google Drive" : "Link Eksternal"} <ExternalLink size={11} />
-                        </a>
-                      ) : (
-                        "-"
-                      )}
+                        )}
+                        {externalLink && (
+                          <a href={externalLink} target="_blank" rel="noopener noreferrer" className={styles.driveBadge}>
+                            {isDrive ? "Google Drive" : "Link"} <ExternalLink size={11} />
+                          </a>
+                        )}
+                        {photos.length === 0 && pdfs.length === 0 && !externalLink && <span>-</span>}
+                      </div>
                     </td>
                     <td><button type="button" className={styles.detailBtn} onClick={() => openDetail(item)}>Lihat Detail</button></td>
                   </tr>
@@ -196,7 +203,9 @@ export default function AdminStudentPortfoliosPage() {
 
       {selected && (() => {
         const photos = getPortfolioPhotos(selected);
+        const pdfs = getPortfolioPdfs(selected);
         const externalLink = getPortfolioExternalLink(selected);
+        const driveThumb = !photos.length && externalLink ? getGoogleDriveThumbnailUrl(externalLink, 1000) : null;
         const isDrive = isGoogleDriveUrl(externalLink);
         const student = populated<Person>(selected.studentId);
         const team = populated<Person>(selected.teamAccountId);
@@ -214,9 +223,33 @@ export default function AdminStudentPortfoliosPage() {
                     <div className={styles.dots}>{photos.map((_, index) => <button key={index} type="button" className={index === photoIndex ? styles.dotActive : styles.dot} onClick={() => setPhotoIndex(index)} aria-label={`Foto ${index + 1}`} />)}</div>
                   </>}
                 </div>
+              ) : pdfs.length > 0 ? (
+                <div className={styles.pdfHero}>
+                  <div className={styles.pdfHeroIcon}><FileText size={28} /></div>
+                  <p className={styles.linkHeroTitle}>
+                    Karya berupa {pdfs.length > 1 ? `${pdfs.length} dokumen PDF` : "dokumen PDF"} (seluruh halaman otomatis ikut tampil di rapor)
+                  </p>
+                  <div className={styles.pdfHeroActions}>
+                    {pdfs.map((pdfUrl, idx) => (
+                      <a key={pdfUrl} href={pdfUrl} target="_blank" rel="noopener noreferrer" className={styles.pdfHeroBtn}>
+                        {pdfs.length > 1 ? `Buka PDF ${idx + 1}` : "Buka Dokumen PDF"} <ExternalLink size={15} />
+                      </a>
+                    ))}
+                  </div>
+                </div>
               ) : externalLink ? (
                 <div className={styles.linkHero}>
-                  <div className={styles.linkHeroIcon}><Link2 size={28} /></div>
+                  {driveThumb ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={driveThumb}
+                      alt={selected.title}
+                      className={styles.drivePreviewImg}
+                      onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
+                    />
+                  ) : (
+                    <div className={styles.linkHeroIcon}><Link2 size={28} /></div>
+                  )}
                   <p className={styles.linkHeroTitle}>
                     {isDrive ? "Karya berupa tautan Google Drive" : "Karya berupa tautan eksternal"}
                   </p>
@@ -234,6 +267,18 @@ export default function AdminStudentPortfoliosPage() {
                   <div><dt>Pekan / Tanggal</dt><dd>{selected.week ? `Pekan ${selected.week}` : "-"} · {selected.date ? new Date(selected.date).toLocaleDateString("id-ID", { dateStyle: "long" }) : "Tanggal tidak diisi"}</dd></div>
                   <div><dt>Pengunggah</dt><dd>{team?.teamName || team?.name || team?.email || "Tim Terhapus"}</dd></div>
                   <div><dt>Semester</dt><dd>{formatSemester(selected.semester, semesterLabels)}</dd></div>
+                  {pdfs.length > 0 && (
+                    <div>
+                      <dt>Dokumen PDF</dt>
+                      <dd className={styles.mediaMeta}>
+                        {pdfs.map((pdfUrl, idx) => (
+                          <a key={pdfUrl} href={pdfUrl} target="_blank" rel="noopener noreferrer" className={styles.modalPdfLink}>
+                            {pdfs.length > 1 ? `Buka PDF ${idx + 1}` : "Buka PDF"} <ExternalLink size={12} />
+                          </a>
+                        ))}
+                      </dd>
+                    </div>
+                  )}
                   {externalLink && (
                     <div>
                       <dt>{isDrive ? "Link Google Drive" : "Link Karya"}</dt>

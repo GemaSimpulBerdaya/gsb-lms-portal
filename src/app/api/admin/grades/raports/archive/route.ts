@@ -1,11 +1,8 @@
 import { NextResponse } from "next/server";
-import React from "react";
-import { renderToStream } from "@react-pdf/renderer";
 import connectDB from "@/lib/mongodb";
 import { withAdmin } from "@/lib/apiAuth";
 import { aggregateReports } from "@/lib/reportAggregator";
-import { ReportDocument } from "@/lib/pdf/ReportTemplate";
-import type { ReportPayload } from "@/lib/pdf/reportTypes";
+import { renderReportPdfBuffer } from "@/lib/pdf/renderReportPdf";
 import { getSemesterDisplayLabel } from "@/lib/semesterLabel";
 
 // React-PDF and ZIP buffer assembly need Node APIs.
@@ -59,7 +56,7 @@ export const GET = withAdmin(async (request) => {
     const semesterLabel = await getSemesterDisplayLabel(semester);
 
     for (const report of filteredReports) {
-      const pdf = await renderReportPdf({ ...report, semester: semesterLabel });
+      const pdf = await renderReportPdfBuffer({ ...report, semester: semesterLabel });
       const filename = uniqueFilename(
         `rapor_${safeFilename(report.name)}_${safeFilename(semesterLabel)}.pdf`,
         usedNames
@@ -128,28 +125,6 @@ function uniqueFilename(filename: string, usedNames: Set<string>): string {
 
   usedNames.add(candidate.toLowerCase());
   return candidate;
-}
-
-async function renderReportPdf(data: ReportPayload): Promise<Buffer> {
-  const stream = await renderToStream(
-    React.createElement(ReportDocument, { data }) as unknown as Parameters<
-      typeof renderToStream
-    >[0]
-  );
-
-  return streamToBuffer(stream);
-}
-
-function streamToBuffer(nodeStream: NodeJS.ReadableStream): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-
-    nodeStream.on("data", (chunk: Buffer | Uint8Array | string) => {
-      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-    });
-    nodeStream.on("end", () => resolve(Buffer.concat(chunks)));
-    nodeStream.on("error", reject);
-  });
 }
 
 function createZip(entries: ZipEntry[]): Buffer {

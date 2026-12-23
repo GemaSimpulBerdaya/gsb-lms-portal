@@ -80,6 +80,7 @@ export const POST = withVolunteer(async (request, session) => {
     title,
     fileUrl,
     fileUrls,
+    pdfUrls,
     externalLink: rawExternalLink,
     description,
     week,
@@ -109,6 +110,16 @@ export const POST = withVolunteer(async (request, session) => {
     return NextResponse.json({ error: "Maksimal 4 foto per karya" }, { status: 400 });
   }
 
+  const normalizedPdfUrls = Array.isArray(pdfUrls)
+    ? pdfUrls.filter(isValidHttpUrl).map((url) => url.trim())
+    : [];
+  if (Array.isArray(pdfUrls) && normalizedPdfUrls.length !== pdfUrls.length) {
+    return NextResponse.json({ error: "Semua pdfUrls harus berupa URL http/https" }, { status: 400 });
+  }
+  if (normalizedPdfUrls.length > 2) {
+    return NextResponse.json({ error: "Maksimal 2 file PDF per karya" }, { status: 400 });
+  }
+
   let normalizedExternalLink: string | undefined;
   if (rawExternalLink !== undefined && rawExternalLink !== null && String(rawExternalLink).trim() !== "") {
     if (typeof rawExternalLink !== "string") {
@@ -129,17 +140,21 @@ export const POST = withVolunteer(async (request, session) => {
       ? normalizeExternalLinkInput(fileUrl)
       : undefined;
   const primaryFileUrl =
-    normalizedFileUrls[0] || normalizedExternalLink || normalizedRawFileUrl;
+    normalizedFileUrls[0] ||
+    normalizedPdfUrls[0] ||
+    normalizedExternalLink ||
+    normalizedRawFileUrl;
   if (!isValidHttpUrl(primaryFileUrl)) {
     return NextResponse.json(
-      { error: "Minimal unggah foto karya atau isi link Google Drive yang valid" },
+      { error: "Minimal unggah foto/PDF karya atau isi link Google Drive yang valid" },
       { status: 400 }
     );
   }
 
+  const hasUploadedMedia = normalizedFileUrls.length > 0 || normalizedPdfUrls.length > 0;
   const storageType = (typeof rawStorage === "string" && rawStorage.trim()
     ? rawStorage.trim().toUpperCase()
-    : normalizedFileUrls.length > 0
+    : hasUploadedMedia
       ? "UPLOADTHING"
       : "EXTERNAL_LINK") as (typeof VALID_STORAGE)[number];
   if (!VALID_STORAGE.includes(storageType)) {
@@ -197,9 +212,10 @@ export const POST = withVolunteer(async (request, session) => {
   const savedFileUrls =
     normalizedFileUrls.length > 0
       ? normalizedFileUrls
-      : storageType === "EXTERNAL_LINK"
+      : normalizedPdfUrls.length > 0 || storageType === "EXTERNAL_LINK"
         ? []
         : [primaryFileUrl.trim()];
+  const savedPdfUrls = normalizedPdfUrls;
   const savedExternalLink =
     normalizedExternalLink || (storageType === "EXTERNAL_LINK" ? primaryFileUrl.trim() : undefined);
 
@@ -215,20 +231,29 @@ export const POST = withVolunteer(async (request, session) => {
     storageType,
     fileUrl: primaryFileUrl.trim(),
     fileUrls: savedFileUrls,
+    pdfUrls: savedPdfUrls,
     externalLink: savedExternalLink,
     thumbnailUrl:
       typeof thumbnailUrl === "string" && thumbnailUrl.trim()
         ? thumbnailUrl.trim()
         : undefined,
-    mimeHint: typeof mimeHint === "string" ? mimeHint.trim() : undefined,
+    mimeHint:
+      typeof mimeHint === "string" && mimeHint.trim()
+        ? mimeHint.trim()
+        : savedFileUrls.length === 0 && savedPdfUrls.length > 0
+          ? "application/pdf"
+          : undefined,
     week: parsedWeek,
     date: parsedDate,
   });
 
   // Next dev mempertahankan model Mongoose lama saat schema berubah lewat HMR.
-  // Tulis field baru lewat collection agar multi-foto & externalLink langsung tersimpan
+  // Tulis field baru lewat collection agar multi-foto, pdfUrls, & externalLink langsung tersimpan
   // tanpa menunggu restart dev server; pada proses baru ini idempotent.
-  const patchFields: Record<string, unknown> = { fileUrls: savedFileUrls };
+  const patchFields: Record<string, unknown> = {
+    fileUrls: savedFileUrls,
+    pdfUrls: savedPdfUrls,
+  };
   if (savedExternalLink) patchFields.externalLink = savedExternalLink;
   await StudentPortfolio.collection.updateOne(
     { _id: item._id },
@@ -241,6 +266,7 @@ export const POST = withVolunteer(async (request, session) => {
       item: {
         ...item.toObject(),
         fileUrls: savedFileUrls,
+        pdfUrls: savedPdfUrls,
         ...(savedExternalLink ? { externalLink: savedExternalLink } : {}),
       },
     },

@@ -16,7 +16,7 @@ import { Attendance } from "@/models/Attendance";
 import { Schedule } from "@/models/Schedule";
 import { Settings } from "@/models/Settings";
 import StudentPortfolio, { IStudentPortfolio } from "@/models/StudentPortfolio";
-import { getPortfolioExternalLink, getPortfolioPhotos } from "@/lib/portfolioMedia";
+import { getPortfolioExternalLink, getPortfolioPdfs, getPortfolioPhotos } from "@/lib/portfolioMedia";
 import { isHolidayMeeting } from "@/lib/schedule";
 import { Report } from "@/models/Report";
 import { MateriAjar } from "@/models/MateriAjar";
@@ -223,35 +223,54 @@ export async function aggregateReports(
       .filter((p) => p.studentId.toString() === student._id.toString())
       .flatMap<PortfolioItem>((p) => {
         const photos = getPortfolioPhotos(p);
+        const pdfs = getPortfolioPdfs(p);
         const externalLink = getPortfolioExternalLink(p) || undefined;
-        if (photos.length === 0) {
-          const href = externalLink || p.fileUrl;
-          if (!href) return [];
-          return [
-            {
-              _id: `${String(p._id)}-0`,
-              title: p.title,
-              description: p.description || undefined,
-              fileUrl: href,
-              fileUrls: [],
-              externalLink,
-              thumbnailUrl: undefined,
-              week: typeof p.week === "number" ? p.week : undefined,
-              date: p.date instanceof Date ? p.date : undefined,
-            },
-          ];
-        }
-        return photos.map((photoUrl, index) => ({
-          _id: `${String(p._id)}-${index}`,
+        const baseMeta = {
           title: p.title,
           description: p.description || undefined,
-          fileUrl: externalLink || photoUrl,
-          fileUrls: photos,
           externalLink,
-          thumbnailUrl: photoUrl,
           week: typeof p.week === "number" ? p.week : undefined,
           date: p.date instanceof Date ? p.date : undefined,
-        }));
+        };
+
+        if (photos.length > 0) {
+          return photos.map((photoUrl, index) => ({
+            _id: `${String(p._id)}-${index}`,
+            ...baseMeta,
+            fileUrl: externalLink || pdfs[0] || photoUrl,
+            fileUrls: photos,
+            pdfUrls: index === 0 ? pdfs : [],
+            thumbnailUrl: photoUrl,
+            isPdf: false,
+          }));
+        }
+
+        if (pdfs.length > 0) {
+          return pdfs.map((pdfUrl, index) => ({
+            _id: `${String(p._id)}-pdf-${index}`,
+            ...baseMeta,
+            title: pdfs.length > 1 ? `${p.title} (PDF ${index + 1})` : p.title,
+            fileUrl: pdfUrl,
+            fileUrls: [],
+            pdfUrls: [pdfUrl],
+            thumbnailUrl: undefined,
+            isPdf: true,
+          }));
+        }
+
+        const href = externalLink || p.fileUrl;
+        if (!href) return [];
+        return [
+          {
+            _id: `${String(p._id)}-0`,
+            ...baseMeta,
+            fileUrl: href,
+            fileUrls: [],
+            pdfUrls: [],
+            thumbnailUrl: undefined,
+            isPdf: false,
+          },
+        ];
       });
 
     // Dokumentasi KBM untuk kelas siswa ini (region+fase match, case-insensitive).

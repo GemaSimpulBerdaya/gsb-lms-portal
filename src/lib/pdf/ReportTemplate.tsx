@@ -816,11 +816,15 @@ function Lampiran6Page({ data }: { data: ReportPayload }) {
     href,
     title,
     sub,
+    isPdf,
+    attachedToPdf,
   }: {
     src: string | null;
     href: string;
     title: string;
     sub?: string;
+    isPdf?: boolean;
+    attachedToPdf?: boolean;
   }) => {
     const isDrive = isGoogleDriveUrl(href);
     return (
@@ -838,7 +842,7 @@ function Lampiran6Page({ data }: { data: ReportPayload }) {
           style={{
             // Kotak persegi + contain: `cover` memotong ~40% foto portrait/landscape.
             aspectRatio: 1,
-            backgroundColor: src ? "#f5f5f5" : "#F0FDF4",
+            backgroundColor: src ? "#f5f5f5" : isPdf ? "#FEF2F2" : "#F0FDF4",
             alignItems: "center",
             justifyContent: "center",
             padding: src ? 0 : 12,
@@ -847,6 +851,24 @@ function Lampiran6Page({ data }: { data: ReportPayload }) {
           {src ? (
             // eslint-disable-next-line jsx-a11y/alt-text
             <Image src={src} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
+          ) : isPdf ? (
+            <View style={{ alignItems: "center" }}>
+              <Text
+                style={{
+                  fontSize: 12,
+                  fontFamily: "Helvetica-Bold",
+                  color: "#991B1B",
+                  marginBottom: 4,
+                }}
+              >
+                DOKUMEN PDF
+              </Text>
+              <Text style={{ fontSize: 10, color: COLOR.text, textAlign: "center" }}>
+                {attachedToPdf
+                  ? "Seluruh halaman dilampirkan di halaman berikutnya"
+                  : "Klik tautan di bawah untuk membuka dokumen PDF"}
+              </Text>
+            </View>
           ) : (
             <View style={{ alignItems: "center" }}>
               <Text
@@ -872,8 +894,13 @@ function Lampiran6Page({ data }: { data: ReportPayload }) {
           {sub ? (
             <Text style={{ fontSize: 10, marginBottom: 3 }}>{sub}</Text>
           ) : null}
-          <Link src={href} style={{ fontSize: 10, color: COLOR.green }}>
-            {isDrive ? "Buka Google Drive ->" : "Buka link ->"}
+          {attachedToPdf && src ? (
+            <Text style={{ fontSize: 10, color: COLOR.green, marginBottom: 3 }}>
+              Seluruh halaman terlampir di akhir rapor
+            </Text>
+          ) : null}
+          <Link src={href} style={{ fontSize: 10, color: isPdf ? "#991B1B" : COLOR.green }}>
+            {isPdf ? "Buka PDF ->" : isDrive ? "Buka Google Drive ->" : "Buka link ->"}
           </Link>
         </View>
       </View>
@@ -895,11 +922,21 @@ function Lampiran6Page({ data }: { data: ReportPayload }) {
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
           {karya.map((p) => {
             const src = p.thumbnailUrl || (isImageFileUrl(p.fileUrl) ? p.fileUrl : null);
-            const href = p.externalLink || p.fileUrl;
+            const href = p.isPdf ? p.fileUrl : p.externalLink || p.fileUrl;
             const sub = [p.week ? `Pekan ${p.week}` : "", p.date ? fmtDateShort(p.date) : ""]
               .filter(Boolean)
               .join(" · ");
-            return <Card key={p._id} src={src} href={href} title={p.title} sub={sub} />;
+            return (
+              <Card
+                key={p._id}
+                src={src}
+                href={href}
+                title={p.title}
+                sub={sub}
+                isPdf={p.isPdf}
+                attachedToPdf={p.attachedToPdf}
+              />
+            );
           })}
         </View>
       )}

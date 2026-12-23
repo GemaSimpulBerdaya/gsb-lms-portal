@@ -463,6 +463,63 @@
   font-size: 11px;
 }
 
+.pdfList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pdfChip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid #fecaca;
+  background: #fef2f2;
+  color: #991b1b;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.pdfChipName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pdfChipRemove {
+  border: 0;
+  background: transparent;
+  color: #991b1b;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 4px;
+}
+
+.pdfUploadBtn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 11px 14px;
+  border: 1.5px dashed #fca5a5;
+  border-radius: 10px;
+  background: #fff5f5;
+  color: #991b1b;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pdfUploadBtn:hover {
+  border-color: #c0392b;
+  background: #fee2e2;
+}
+
 .modalActions {
   display: flex;
   gap: 10px;
@@ -543,6 +600,19 @@
   background: linear-gradient(135deg, #dcfce7 0%, #dbeafe 100%);
 }
 
+.detailThumbPdf {
+  flex-direction: column;
+  gap: 6px;
+  text-decoration: none;
+  background: linear-gradient(135deg, #fef2f2 0%, #fff7ed 100%);
+  color: #991b1b;
+  cursor: pointer;
+}
+
+.detailThumbPdf:hover {
+  background: linear-gradient(135deg, #fee2e2 0%, #ffedd5 100%);
+}
+
 .detailThumbLinkIcon {
   font-size: 24px;
   line-height: 1;
@@ -609,6 +679,11 @@
   color: #166534;
 }
 
+.badgePdf {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
 .cardActions {
   display: flex;
   gap: 6px;
@@ -648,6 +723,23 @@
 
 .linkBtnDrive:hover {
   background: #dcfce7;
+}
+
+.linkBtnPdf {
+  flex: 1;
+  text-align: center;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: #fef2f2;
+  color: #991b1b;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  border: 1px solid #fecaca;
+}
+
+.linkBtnPdf:hover {
+  background: #fee2e2;
 }
 
 .photoViewerOverlay {

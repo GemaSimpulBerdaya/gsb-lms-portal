@@ -8,12 +8,10 @@
  */
 
 import { NextResponse } from "next/server";
-import React from "react";
-import { renderToStream } from "@react-pdf/renderer";
 import connectDB from "@/lib/mongodb";
 import { withAdmin } from "@/lib/apiAuth";
 import { aggregateReports } from "@/lib/reportAggregator";
-import { ReportDocument } from "@/lib/pdf/ReportTemplate";
+import { renderReportPdfBuffer } from "@/lib/pdf/renderReportPdf";
 import { getSemesterDisplayLabel } from "@/lib/semesterLabel";
 
 // React-PDF perlu Node runtime (bukan edge) karena pakai Buffer/stream native.
@@ -48,23 +46,10 @@ export const GET = withAdmin(async (request) => {
     const payload = data[0];
     const semesterLabel = await getSemesterDisplayLabel(semester);
     const displayPayload = { ...payload, semester: semesterLabel };
-    // `renderToStream` expect ReactElement<DocumentProps>. ReportDocument
-    // adalah wrapper yang mereturn <Document>, jadi secara runtime valid.
-    // Cast diperlukan karena TS signature @react-pdf tidak generik terhadap
-    // props wrapper.
-    const stream = await renderToStream(
-      React.createElement(ReportDocument, { data: displayPayload }) as unknown as Parameters<
-        typeof renderToStream
-      >[0]
-    );
-
-    // Convert Node stream -> Web ReadableStream (Next 15+ App Router native).
-    const webStream =
-      (stream as unknown as { toWeb?: () => ReadableStream }).toWeb?.() ??
-      toWebStream(stream);
+    const pdfBuffer = await renderReportPdfBuffer(displayPayload);
 
     const filename = `rapor_${safeFilename(payload.name)}_${safeFilename(semesterLabel)}.pdf`;
-    return new Response(webStream, {
+    return new Response(new Uint8Array(pdfBuffer), {
       status: 200,
       headers: {
         "Content-Type": "application/pdf",
@@ -80,19 +65,3 @@ export const GET = withAdmin(async (request) => {
     );
   }
 });
-
-// Fallback bila Readable.toWeb tidak tersedia (Node < 18).
-function toWebStream(nodeStream: NodeJS.ReadableStream): ReadableStream {
-  return new ReadableStream({
-    start(controller) {
-      nodeStream.on("data", (chunk: Buffer | string) => {
-        controller.enqueue(typeof chunk === "string" ? Buffer.from(chunk) : chunk);
-      });
-      nodeStream.on("end", () => controller.close());
-      nodeStream.on("error", (err) => controller.error(err));
-    },
-    cancel() {
-      (nodeStream as { destroy?: () => void }).destroy?.();
-    },
-  });
-}

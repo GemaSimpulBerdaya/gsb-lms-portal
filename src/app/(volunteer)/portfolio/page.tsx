@@ -7,7 +7,9 @@ import { getErrorMessage } from "@/lib/errors";
 import { compressDataUrl, dataUrlToFile } from "@/utils/image";
 import { uploadFiles } from "@/lib/uploadthing";
 import {
+  getGoogleDriveThumbnailUrl,
   getPortfolioExternalLink,
+  getPortfolioPdfs,
   getPortfolioPhotos,
   isGoogleDriveUrl,
   isValidHttpUrl,
@@ -50,8 +52,10 @@ type PortfolioItem = {
   description?: string;
   fileUrl: string;
   fileUrls?: string[];
+  pdfUrls?: string[];
   externalLink?: string;
   thumbnailUrl?: string;
+  mimeHint?: string;
   storageType: string;
   week?: number;
   date?: string;
@@ -430,8 +434,13 @@ function StudentPortfolioModal({
     index: number;
     title: string;
   } | null>(null);
+  const [failedDriveThumbs, setFailedDriveThumbs] = useState<Record<string, boolean>>({});
   const totalPhotos = items.reduce(
     (total, item) => total + getPortfolioPhotos(item).length,
+    0
+  );
+  const totalPdfs = items.reduce(
+    (total, item) => total + getPortfolioPdfs(item).length,
     0
   );
   const totalLinks = items.reduce(
@@ -452,6 +461,7 @@ function StudentPortfolioModal({
             <p className={styles.modalDesc}>
               {student.region} · {student.fase} · {items.length} karya
               {totalPhotos > 0 ? ` · ${totalPhotos} foto` : ""}
+              {totalPdfs > 0 ? ` · ${totalPdfs} PDF` : ""}
               {totalLinks > 0 ? ` · ${totalLinks} link` : ""}
             </p>
           </div>
@@ -466,8 +476,13 @@ function StudentPortfolioModal({
           <div className={styles.detailGrid}>
             {items.map((it) => {
               const itemPhotos = getPortfolioPhotos(it);
+              const itemPdfs = getPortfolioPdfs(it);
               const externalLink = getPortfolioExternalLink(it);
               const previewSrc = itemPhotos[0] || "";
+              const driveThumb =
+                !previewSrc && externalLink && !failedDriveThumbs[it._id]
+                  ? getGoogleDriveThumbnailUrl(externalLink, 600)
+                  : null;
               const isDrive = isGoogleDriveUrl(externalLink);
               return (
                 <div key={it._id} className={styles.detailCard}>
@@ -481,6 +496,36 @@ function StudentPortfolioModal({
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img src={previewSrc} alt={it.title} />
                     </button>
+                  ) : driveThumb && externalLink ? (
+                    <a
+                      href={externalLink}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={styles.detailThumb}
+                      aria-label={`Buka ${it.title}`}
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={driveThumb}
+                        alt={it.title}
+                        onError={() =>
+                          setFailedDriveThumbs((prev) => ({ ...prev, [it._id]: true }))
+                        }
+                      />
+                    </a>
+                  ) : itemPdfs.length > 0 ? (
+                    <a
+                      href={itemPdfs[0]}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={`${styles.detailThumb} ${styles.detailThumbPdf}`}
+                      aria-label={`Buka PDF ${it.title}`}
+                    >
+                      <span className={styles.detailThumbLinkIcon}>📄</span>
+                      <span className={styles.detailThumbLinkLabel}>
+                        Dokumen PDF{itemPdfs.length > 1 ? ` (${itemPdfs.length})` : ""}
+                      </span>
+                    </a>
                   ) : externalLink ? (
                     <a
                       href={externalLink}
@@ -512,6 +557,11 @@ function StudentPortfolioModal({
                           {itemPhotos.length} foto
                         </span>
                       )}
+                      {itemPdfs.length > 0 && (
+                        <span className={`${styles.badge} ${styles.badgePdf}`}>
+                          {itemPdfs.length > 1 ? `${itemPdfs.length} PDF` : "PDF"}
+                        </span>
+                      )}
                       {externalLink && (
                         <span className={`${styles.badge} ${styles.badgeLink}`}>
                           {isDrive ? "Google Drive" : "Link"}
@@ -534,6 +584,17 @@ function StudentPortfolioModal({
                           Lihat Foto
                         </button>
                       )}
+                      {itemPdfs.map((pdfUrl, pdfIdx) => (
+                        <a
+                          key={pdfUrl}
+                          href={pdfUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className={styles.linkBtnPdf}
+                        >
+                          {itemPdfs.length > 1 ? `PDF ${pdfIdx + 1} ↗` : "Buka PDF ↗"}
+                        </a>
+                      ))}
                       {externalLink && (
                         <a
                           href={externalLink}
@@ -620,12 +681,14 @@ function PortfolioFormModal({
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [photos, setPhotos] = useState<string[]>([]);
+  const [pdfFiles, setPdfFiles] = useState<File[]>([]);
   const [externalLink, setExternalLink] = useState("");
   const [week, setWeek] = useState<string>(String(schedule.activeWeek || ""));
   const [date, setDate] = useState<string>("");
   const [submitting, setSubmitting] = useState(false);
   const [cameraOpen, setCameraOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const pdfInputRef = useRef<HTMLInputElement>(null);
 
   const setCompressedPhoto = async (dataUrl: string) => {
     const compressed = await compressDataUrl(dataUrl);
@@ -658,6 +721,25 @@ function PortfolioFormModal({
       .catch(() => onError("Foto gagal dibaca."));
   };
 
+  const handlePdfChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(event.target.files ?? []);
+    event.target.value = "";
+    if (files.length === 0) return;
+    if (pdfFiles.length + files.length > 2) {
+      onError("Maksimal 2 file PDF per karya.");
+      return;
+    }
+    if (files.some((file) => file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf"))) {
+      onError("File harus berformat PDF.");
+      return;
+    }
+    if (files.some((file) => file.size > 8 * 1024 * 1024)) {
+      onError("Ukuran file PDF maksimal 8MB.");
+      return;
+    }
+    setPdfFiles((current) => [...current, ...files].slice(0, 2));
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const normalizedLink = normalizeExternalLinkInput(externalLink);
@@ -665,8 +747,8 @@ function PortfolioFormModal({
       onError("Judul karya wajib diisi.");
       return;
     }
-    if (photos.length === 0 && !normalizedLink) {
-      onError("Unggah minimal 1 foto atau isi link Google Drive.");
+    if (photos.length === 0 && pdfFiles.length === 0 && !normalizedLink) {
+      onError("Unggah minimal 1 foto/PDF atau isi link Google Drive.");
       return;
     }
     if (normalizedLink && !isValidHttpUrl(normalizedLink)) {
@@ -685,18 +767,28 @@ function PortfolioFormModal({
         if (fileUrls.length !== files.length) throw new Error("Foto gagal di-upload.");
       }
 
+      let pdfUrls: string[] = [];
+      if (pdfFiles.length > 0) {
+        const uploadedPdfs = await uploadFiles("portfolioFile", { files: pdfFiles });
+        pdfUrls = uploadedPdfs.map((file) => file.ufsUrl).filter(Boolean);
+        if (pdfUrls.length !== pdfFiles.length) throw new Error("File PDF gagal di-upload.");
+      }
+
       const hasPhotos = fileUrls.length > 0;
+      const hasPdfs = pdfUrls.length > 0;
+      const hasUploaded = hasPhotos || hasPdfs;
       const body: Record<string, unknown> = {
         studentId: student._id,
         scheduleId: schedule._id,
         title: title.trim(),
         description: description.trim() || undefined,
-        fileUrl: hasPhotos ? fileUrls[0] : normalizedLink,
+        fileUrl: fileUrls[0] || pdfUrls[0] || normalizedLink,
         fileUrls,
+        pdfUrls,
         externalLink: normalizedLink || undefined,
         thumbnailUrl: hasPhotos ? fileUrls[0] : undefined,
-        mimeHint: hasPhotos ? "image/jpeg" : undefined,
-        storageType: hasPhotos ? "UPLOADTHING" : "EXTERNAL_LINK",
+        mimeHint: hasPhotos ? "image/jpeg" : hasPdfs ? "application/pdf" : undefined,
+        storageType: hasUploaded ? "UPLOADTHING" : "EXTERNAL_LINK",
       };
       if (week) body.week = Number(week);
       if (date) body.date = date;
@@ -758,7 +850,52 @@ function PortfolioFormModal({
               placeholder="https://drive.google.com/..."
             />
             <span className={styles.photoHint}>
-              Tempel link Google Drive jika karya berupa file, video, atau folder Drive. Jika diisi, foto tidak wajib.
+              Tempel link file Google Drive / Google Slides (set akses ke Publik agar gambar/halaman tampil otomatis di rapor).
+            </span>
+          </div>
+
+          <div className={styles.field}>
+            <label className={styles.label}>
+              File PDF Karya <span className={styles.labelOptional}>(Opsional)</span>
+            </label>
+            <input
+              ref={pdfInputRef}
+              type="file"
+              accept="application/pdf,.pdf"
+              multiple
+              hidden
+              onChange={handlePdfChange}
+            />
+            {pdfFiles.length > 0 && (
+              <div className={styles.pdfList}>
+                {pdfFiles.map((file, index) => (
+                  <div className={styles.pdfChip} key={`${file.name}-${index}`}>
+                    <span className={styles.pdfChipName}>📄 {file.name}</span>
+                    <button
+                      type="button"
+                      className={styles.pdfChipRemove}
+                      onClick={() =>
+                        setPdfFiles((current) => current.filter((_, itemIndex) => itemIndex !== index))
+                      }
+                      aria-label={`Hapus PDF ${file.name}`}
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+            {pdfFiles.length < 2 && (
+              <button
+                type="button"
+                className={styles.pdfUploadBtn}
+                onClick={() => pdfInputRef.current?.click()}
+              >
+                <span>📄</span> Pilih File PDF (seluruh halaman otomatis ikut tampil di rapor)
+              </button>
+            )}
+            <span className={styles.photoHint}>
+              {pdfFiles.length}/2 file PDF · maks. 8MB per file.
             </span>
           </div>
 
@@ -798,7 +935,7 @@ function PortfolioFormModal({
               </div>
             )}
             <span className={styles.photoHint}>
-              {photos.length}/4 foto · maks. 8MB/foto. Minimal isi foto karya atau link Google Drive.
+              {photos.length}/4 foto · maks. 8MB/foto. Minimal isi foto, file PDF, atau link Google Drive.
             </span>
           </div>
 

@@ -49,11 +49,15 @@ export const DELETE = withVolunteer<{ params: Promise<{ id: string }> }>(
 
   const stored = await StudentPortfolio.collection.findOne(
     { _id: new Types.ObjectId(id) },
-    { projection: { fileUrls: 1 } }
+    { projection: { fileUrls: 1, pdfUrls: 1 } }
   );
   await StudentPortfolio.deleteOne({ _id: id });
   if (item.storageType === "UPLOADTHING") {
-    const urls = stored?.fileUrls?.length ? stored.fileUrls : [item.fileUrl];
+    const photoUrls = Array.isArray(stored?.fileUrls) ? stored.fileUrls : [];
+    const pdfUrls = Array.isArray(stored?.pdfUrls) ? stored.pdfUrls : [];
+    const urls = Array.from(
+      new Set([...photoUrls, ...pdfUrls, item.fileUrl].filter(Boolean))
+    );
     const keys = (urls as string[])
       .map(uploadThingKey)
       .filter((key): key is string => Boolean(key));
