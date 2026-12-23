@@ -825,12 +825,14 @@ function Lampiran6Page({ data }: { data: ReportPayload }) {
     title,
     sub,
     isPdf,
+    isVideo,
   }: {
     src: string | null;
     href: string;
     title: string;
     sub?: string;
     isPdf?: boolean;
+    isVideo?: boolean;
   }) => {
     const isDrive = isGoogleDriveUrl(href);
     return (
@@ -867,10 +869,18 @@ function Lampiran6Page({ data }: { data: ReportPayload }) {
                   marginBottom: 4,
                 }}
               >
-                {isPdf ? "DOKUMEN PDF" : isDrive ? "GOOGLE DRIVE" : "LINK EKSTERNAL"}
+                {isPdf
+                  ? "DOKUMEN PDF"
+                  : isVideo
+                    ? "VIDEO GOOGLE DRIVE"
+                    : isDrive
+                      ? "GOOGLE DRIVE"
+                      : "LINK EKSTERNAL"}
               </Text>
               <Text style={{ fontSize: 10, color: COLOR.text, textAlign: "center" }}>
-                Klik tautan di bawah untuk membuka karya
+                {isVideo
+                  ? "Klik tautan di bawah untuk menonton video"
+                  : "Klik tautan di bawah untuk membuka karya"}
               </Text>
             </View>
           )}
@@ -883,7 +893,13 @@ function Lampiran6Page({ data }: { data: ReportPayload }) {
             <Text style={{ fontSize: 10, marginBottom: 3 }}>{sub}</Text>
           ) : null}
           <Link src={href} style={{ fontSize: 10, color: isPdf ? "#991B1B" : COLOR.green }}>
-            {isPdf ? "Buka PDF ->" : isDrive ? "Buka Google Drive ->" : "Buka link ->"}
+            {isPdf
+              ? "Buka PDF ->"
+              : isVideo
+                ? "Tonton Video ->"
+                : isDrive
+                  ? "Buka Google Drive ->"
+                  : "Buka link ->"}
           </Link>
         </View>
       </View>
@@ -953,6 +969,7 @@ function Lampiran6Page({ data }: { data: ReportPayload }) {
                     title={p.title}
                     sub={sub}
                     isPdf={p.isPdf}
+                    isVideo={p.isVideo}
                   />
                 );
               })}

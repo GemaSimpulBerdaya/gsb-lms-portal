@@ -69,6 +69,7 @@ export type PortfolioItem = {
   externalLink?: string;
   thumbnailUrl?: string;
   isPdf?: boolean;
+  isVideo?: boolean;
   attachedToPdf?: boolean;
   /** Jumlah halaman PDF karya yang akan di-embed langsung ke halaman Lampiran 6. */
   embeddedPdfPages?: number;

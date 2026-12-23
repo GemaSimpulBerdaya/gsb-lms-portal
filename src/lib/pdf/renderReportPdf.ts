@@ -48,25 +48,40 @@ function detectSupportedImageMime(buf: Buffer): "image/png" | "image/jpeg" | nul
 async function fetchBufferWithLimit(
   url: string,
   maxBytes: number,
-  accept = "*/*"
-): Promise<{ buffer: Buffer; contentType: string } | null> {
+  accept = "*/*",
+  shouldReadBody?: (contentType: string) => boolean
+): Promise<{ buffer: Buffer | null; contentType: string } | null> {
   try {
     const res = await fetch(url, {
       redirect: "follow",
       headers: { Accept: accept },
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => {});
+      return null;
+    }
+
+    const contentType = (res.headers.get("content-type") || "").toLowerCase();
+    if (shouldReadBody && !shouldReadBody(contentType)) {
+      await res.body?.cancel().catch(() => {});
+      return { buffer: null, contentType };
+    }
 
     const declaredLen = Number(res.headers.get("content-length") || 0);
-    if (declaredLen > maxBytes) return null;
+    if (declaredLen > maxBytes) {
+      await res.body?.cancel().catch(() => {});
+      return { buffer: null, contentType };
+    }
 
     const arrayBuf = await res.arrayBuffer();
-    if (arrayBuf.byteLength === 0 || arrayBuf.byteLength > maxBytes) return null;
+    if (arrayBuf.byteLength === 0 || arrayBuf.byteLength > maxBytes) {
+      return { buffer: null, contentType };
+    }
 
     return {
       buffer: Buffer.from(arrayBuf),
-      contentType: (res.headers.get("content-type") || "").toLowerCase(),
+      contentType,
     };
   } catch {
     return null;
@@ -115,6 +130,7 @@ async function resolvePortfolioForPdf(
 
   for (const item of items) {
     let nextThumbnail = item.thumbnailUrl;
+    let isVideo = Boolean(item.isVideo);
     let embeddedDoc: PDFDocument | null = null;
     const extraEmbeddedItems: Array<{ item: PortfolioItem; pdfDoc: PDFDocument }> = [];
 
@@ -124,7 +140,7 @@ async function resolvePortfolioForPdf(
       const pdfUrl = uploadedPdfs[idx];
       if (!pdfUrl || seenPdfUrls.has(pdfUrl)) continue;
       const fetched = await fetchBufferWithLimit(pdfUrl, MAX_PDF_BYTES, "application/pdf,*/*");
-      const doc = fetched ? await loadPdfSafe(fetched.buffer) : null;
+      const doc = fetched?.buffer ? await loadPdfSafe(fetched.buffer) : null;
       if (!doc) continue;
       seenPdfUrls.add(pdfUrl);
 
@@ -153,57 +169,71 @@ async function resolvePortfolioForPdf(
     // 2. Google Drive / Google Slides / Google Docs link (public "Anyone with the link")
     const driveUrl = item.externalLink || (!nextThumbnail && !item.isPdf ? item.fileUrl : undefined);
     if (driveUrl && extractGoogleDriveFileId(driveUrl)) {
-      const downloadInfo = getGoogleDriveDownloadInfo(driveUrl);
-      if (downloadInfo && !seenPdfUrls.has(downloadInfo.url)) {
-        const dlRes = await fetchBufferWithLimit(
-          downloadInfo.url,
-          MAX_PDF_BYTES,
-          downloadInfo.expectPdf ? "application/pdf" : "application/pdf,image/png,image/jpeg,*/*"
-        );
-        if (dlRes) {
-          const doc = await loadPdfSafe(dlRes.buffer);
-          if (doc) {
-            seenPdfUrls.add(downloadInfo.url);
-            if (!nextThumbnail && !embeddedDoc) {
-              embeddedDoc = doc;
-            } else {
-              extraEmbeddedItems.push({
-                item: {
-                  ...item,
-                  _id: `${item._id}-drive-pdf`,
-                  fileUrl: driveUrl,
-                  fileUrls: [],
-                  pdfUrls: [],
-                  thumbnailUrl: undefined,
-                  isPdf: false,
-                  attachedToPdf: true,
-                  embeddedPdfPages: doc.getPageCount(),
-                },
-                pdfDoc: doc,
-              });
-            }
-          } else if (!nextThumbnail) {
-            const mime = detectSupportedImageMime(dlRes.buffer);
-            if (mime) {
-              nextThumbnail = `data:${mime};base64,${dlRes.buffer.toString("base64")}`;
-            }
-          }
-        }
-      }
-
-      // Jika bukan PDF dan belum dapat gambar langsung, coba thumbnail Google Drive
-      if (!embeddedDoc && !nextThumbnail) {
+      // Ambil thumbnail dulu (ringan ~50-200KB, bekerja untuk foto, video, PDF, Docs, Slides).
+      if (!nextThumbnail) {
         const thumbUrl = getGoogleDriveThumbnailUrl(driveUrl, 1200);
         if (thumbUrl) {
           const thumbRes = await fetchBufferWithLimit(
             thumbUrl,
             MAX_IMAGE_BYTES,
-            "image/png,image/jpeg;q=0.9"
+            "image/png,image/jpeg;q=0.9",
+            (ct) => ct.startsWith("image/")
           );
-          if (thumbRes) {
+          if (thumbRes?.buffer) {
             const mime = detectSupportedImageMime(thumbRes.buffer);
             if (mime) {
               nextThumbnail = `data:${mime};base64,${thumbRes.buffer.toString("base64")}`;
+            }
+          }
+        }
+      }
+
+      // Probe download/export URL hanya untuk cek apakah file berupa PDF/Slides (embed semua halaman)
+      // atau video (skip download MP4 agar tidak lambat, cukup pakai thumbnail + label "Tonton Video").
+      const downloadInfo = getGoogleDriveDownloadInfo(driveUrl);
+      if (downloadInfo && !seenPdfUrls.has(downloadInfo.url)) {
+        const dlRes = await fetchBufferWithLimit(
+          downloadInfo.url,
+          MAX_PDF_BYTES,
+          downloadInfo.expectPdf ? "application/pdf" : "application/pdf,image/png,image/jpeg,*/*",
+          (ct) => {
+            if (ct.startsWith("video/") || ct.startsWith("audio/")) return false;
+            if (ct.includes("application/pdf") || ct.includes("application/octet-stream")) return true;
+            if (!nextThumbnail && (ct.includes("image/png") || ct.includes("image/jpeg"))) return true;
+            return false;
+          }
+        );
+        if (dlRes) {
+          if (dlRes.contentType.startsWith("video/")) {
+            isVideo = true;
+          } else if (dlRes.buffer) {
+            const doc = await loadPdfSafe(dlRes.buffer);
+            if (doc) {
+              seenPdfUrls.add(downloadInfo.url);
+              if (!item.thumbnailUrl && !embeddedDoc) {
+                embeddedDoc = doc;
+                nextThumbnail = undefined;
+              } else {
+                extraEmbeddedItems.push({
+                  item: {
+                    ...item,
+                    _id: `${item._id}-drive-pdf`,
+                    fileUrl: driveUrl,
+                    fileUrls: [],
+                    pdfUrls: [],
+                    thumbnailUrl: undefined,
+                    isPdf: false,
+                    attachedToPdf: true,
+                    embeddedPdfPages: doc.getPageCount(),
+                  },
+                  pdfDoc: doc,
+                });
+              }
+            } else if (!nextThumbnail) {
+              const mime = detectSupportedImageMime(dlRes.buffer);
+              if (mime) {
+                nextThumbnail = `data:${mime};base64,${dlRes.buffer.toString("base64")}`;
+              }
             }
           }
         }
@@ -214,6 +244,7 @@ async function resolvePortfolioForPdf(
     resolvedItems.push({
       ...item,
       thumbnailUrl: nextThumbnail,
+      isVideo: isVideo || undefined,
       attachedToPdf: embeddedDoc ? true : undefined,
       embeddedPdfPages: embeddedDoc ? embeddedDoc.getPageCount() : undefined,
     });
