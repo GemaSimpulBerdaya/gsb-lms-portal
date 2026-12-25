@@ -188,6 +188,8 @@ function calculateTotalPoints(s: RaportStudent) {
   return kbmTotal + (s.uasScore || 0);
 }
 
+const fmtPoin = (n: number | undefined | null) => Math.round(Number(n) || 0);
+
 function UasRubricPage({
   title,
   components,
@@ -223,14 +225,14 @@ function UasRubricPage({
                       <tr key={`${component.subject}-${index}`}>
                         <td>{item.criterion}</td>
                         <td style={{ textAlign: "center" }}>
-                          {item.score} / {item.maxScore}
+                          {fmtPoin(item.score)} / {fmtPoin(item.maxScore)}
                         </td>
                       </tr>
                     ))}
                     <tr style={{ background: "#f0fdf4", fontWeight: 700 }}>
                       <td>Total</td>
                       <td style={{ textAlign: "center" }}>
-                        {component.score} / {component.maxScore}
+                        {fmtPoin(component.score)} / {fmtPoin(component.maxScore)}
                       </td>
                     </tr>
                   </>
@@ -238,7 +240,7 @@ function UasRubricPage({
                   <tr style={{ background: "#f0fdf4", fontWeight: 700 }}>
                     <td>{component.title || "Penilaian ringkas"}</td>
                     <td style={{ textAlign: "center" }}>
-                      {component.score} / {component.maxScore}
+                      {fmtPoin(component.score)} / {fmtPoin(component.maxScore)}
                     </td>
                   </tr>
                 )}
@@ -256,16 +258,19 @@ export default function RaportContent({ student, semester, clean = false }: Prop
   const predicate = getPredicate(student);
   const rawTotalPoints =
     student.penilaian?.totalPoin ?? calculateTotalPoints(student);
-  const totalPoints = Math.round(rawTotalPoints * 100) / 100;
-  const kbmConcept =
+  const totalPoints = fmtPoin(rawTotalPoints);
+  const kbmConcept = fmtPoin(
     student.summary.totalKbmConcept ??
-    student.summary.avgConcept * Object.keys(student.weeklyGrades).length;
-  const kbmQuiz =
+      student.summary.avgConcept * Object.keys(student.weeklyGrades).length
+  );
+  const kbmQuiz = fmtPoin(
     student.summary.totalKbmQuiz ??
-    student.summary.avgQuiz * Object.keys(student.weeklyGrades).length;
-  const kbmAttitude =
+      student.summary.avgQuiz * Object.keys(student.weeklyGrades).length
+  );
+  const kbmAttitude = fmtPoin(
     student.summary.totalKbmAttitude ??
-    student.summary.avgAttitude * Object.keys(student.weeklyGrades).length;
+      student.summary.avgAttitude * Object.keys(student.weeklyGrades).length
+  );
   const weeks = Array.from({ length: 16 }, (_, i) => i + 1);
   const weeklyEntries = Object.keys(student.weeklyGrades).length;
   const asinkronusCount = student.attendanceSummary.ASINKRONUS ?? 0;
@@ -501,7 +506,7 @@ export default function RaportContent({ student, semester, clean = false }: Prop
                     • Kognitif · UAS Literasi (Numerasi, Sains, B.Indo)
                   </td>
                   <td style={{ textAlign: "center" }}>
-                    {uasKognitif?.siswa ?? 0}
+                    {fmtPoin(uasKognitif?.siswa)}
                   </td>
                 </tr>
                 {student.faseConfig?.uasBInggris ? (
@@ -510,7 +515,7 @@ export default function RaportContent({ student, semester, clean = false }: Prop
                       • Kognitif · UAS B.Inggris
                     </td>
                     <td style={{ textAlign: "center" }}>
-                      {uasBing?.siswa ?? 0}
+                      {fmtPoin(uasBing?.siswa)}
                     </td>
                   </tr>
                 ) : null}
@@ -519,7 +524,7 @@ export default function RaportContent({ student, semester, clean = false }: Prop
                     • Afektif (Sikap) · UAS
                   </td>
                   <td style={{ textAlign: "center" }}>
-                    {uasAfektif?.siswa ?? 0}
+                    {fmtPoin(uasAfektif?.siswa)}
                   </td>
                 </tr>
               </>
@@ -528,7 +533,7 @@ export default function RaportContent({ student, semester, clean = false }: Prop
                 <td style={{ paddingLeft: "26px" }}>
                   • Ujian Akhir Semester (UAS)
                 </td>
-                <td style={{ textAlign: "center" }}>{student.uasScore || 0}</td>
+                <td style={{ textAlign: "center" }}>{fmtPoin(student.uasScore)}</td>
               </tr>
             )}
           </tbody>

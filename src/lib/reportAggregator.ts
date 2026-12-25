@@ -453,15 +453,21 @@ export async function aggregateReports(
         };
       });
 
-    const totalKbmConcept = weeklyGrades.reduce((a, t) => a + t.scoreConcept, 0);
-    const totalKbmQuiz = weeklyGrades.reduce((a, t) => a + t.scoreQuiz, 0);
-    const totalKbmAttitude = weeklyGrades.reduce((a, t) => a + t.scoreAttitude, 0);
+    const totalKbmConcept = Math.round(
+      weeklyGrades.reduce((a, t) => a + t.scoreConcept, 0)
+    );
+    const totalKbmQuiz = Math.round(
+      weeklyGrades.reduce((a, t) => a + t.scoreQuiz, 0)
+    );
+    const totalKbmAttitude = Math.round(
+      weeklyGrades.reduce((a, t) => a + t.scoreAttitude, 0)
+    );
     const totalKbm = totalKbmConcept + totalKbmQuiz + totalKbmAttitude;
 
     const sumScore = (arr: UasComponent[]) =>
-      arr.reduce((acc, c) => acc + c.score, 0);
+      Math.round(arr.reduce((acc, c) => acc + c.score, 0));
     const sumMax = (arr: UasComponent[]) =>
-      arr.reduce((acc, c) => acc + c.maxScore, 0);
+      Math.round(arr.reduce((acc, c) => acc + c.maxScore, 0));
 
     const kognitifSiswa = sumScore(uasLiterasiKognitif);
     const kognitifMax = sumMax(uasLiterasiKognitif);

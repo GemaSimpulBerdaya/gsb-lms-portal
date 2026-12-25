@@ -76,8 +76,8 @@ const dateKey = (d: string | Date | null | undefined): string => {
   }
 };
 
-/** Poin tanpa artefak float: 92.5 tetap "92.5", 2683 tetap "2683". */
-const fmtPoin = (n: number) => String(Math.round(n * 100) / 100);
+/** Poin dibulatkan ke bilangan bulat agar tidak ada angka desimal di rapor. */
+const fmtPoin = (n: number) => String(Math.round(n));
 
 const BULAN = [
   "Januari", "Februari", "Maret", "April", "Mei", "Juni",
