@@ -14,6 +14,7 @@
 import React from "react";
 import styles from "./RaportContent.module.css";
 import { formatSubjectLabel } from "@/utils/formatters";
+import { DEFAULT_REPORT_RUBRIC } from "@/lib/reportDefaults";
 
 export type RaportMeeting = {
   week: number;
@@ -94,12 +95,24 @@ export type RaportStudent = {
 
     /** Persentase total raport (0-100). Diisi aggregator ke `summary.finalScore` juga. */
     persentase?: number;
+    totalPoin?: number;
+    totalPoinMax?: number;
+    predikat?: {
+      code: "A" | "B" | "C";
+      label: string;
+      description: string;
+    };
+  };
+  kehadiran?: {
+    hadirPct: number;
+    narasi: string;
   };
   attendanceSummary: {
     HADIR: number;
     IZIN: number;
     SAKIT: number;
     ALFA: number;
+    ASINKRONUS?: number;
     total: number;
   };
   summary: {
@@ -141,29 +154,24 @@ function pickColor(str: string) {
   return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length];
 }
 
-function getPredicate(score: number) {
-  if (score >= 85)
+function getPredicate(student: RaportStudent) {
+  const fromApi = student.penilaian?.predikat;
+  if (fromApi) {
     return {
-      letter: "A",
-      label: "Sangat Baik",
-      desc: "Siswa tuntas dengan pencapaian tinggi dan mampu mengaplikasikan konsep secara mandiri.",
+      letter: fromApi.code,
+      label: fromApi.label,
+      desc: fromApi.description,
     };
-  if (score >= 75)
-    return {
-      letter: "B",
-      label: "Baik",
-      desc: "Siswa menunjukkan pemahaman yang baik dan mampu menyelesaikan tugas dengan mandiri.",
-    };
-  if (score >= 60)
-    return {
-      letter: "C",
-      label: "Cukup",
-      desc: "Siswa memahami konsep dasar namun masih memerlukan bimbingan.",
-    };
+  }
+  const pct = student.penilaian?.persentase ?? student.summary.finalScore;
+  const sorted = [...DEFAULT_REPORT_RUBRIC.predikat].sort(
+    (a, b) => b.minPct - a.minPct
+  );
+  const matched = sorted.find((tier) => pct >= tier.minPct) ?? sorted[sorted.length - 1];
   return {
-    letter: "D",
-    label: "Perlu Bimbingan",
-    desc: "Siswa memerlukan bimbingan intensif untuk memahami konsep dasar.",
+    letter: matched.code,
+    label: matched.label,
+    desc: matched.description,
   };
 }
 
@@ -245,8 +253,10 @@ function UasRubricPage({
 
 export default function RaportContent({ student, semester, clean = false }: Props) {
   const avatarColor = pickColor(student.name);
-  const predicate = getPredicate(student.summary.finalScore);
-  const totalPoints = calculateTotalPoints(student);
+  const predicate = getPredicate(student);
+  const rawTotalPoints =
+    student.penilaian?.totalPoin ?? calculateTotalPoints(student);
+  const totalPoints = Math.round(rawTotalPoints * 100) / 100;
   const kbmConcept =
     student.summary.totalKbmConcept ??
     student.summary.avgConcept * Object.keys(student.weeklyGrades).length;
@@ -258,11 +268,18 @@ export default function RaportContent({ student, semester, clean = false }: Prop
     student.summary.avgAttitude * Object.keys(student.weeklyGrades).length;
   const weeks = Array.from({ length: 16 }, (_, i) => i + 1);
   const weeklyEntries = Object.keys(student.weeklyGrades).length;
-  const hadirPct = student.attendanceSummary.total
-    ? Math.round(
-        (student.attendanceSummary.HADIR / student.attendanceSummary.total) * 100
-      )
-    : 0;
+  const asinkronusCount = student.attendanceSummary.ASINKRONUS ?? 0;
+  const totalLuring = student.attendanceSummary.total - asinkronusCount;
+  const hadirPct =
+    student.kehadiran?.hadirPct ??
+    (totalLuring > 0
+      ? Math.round((student.attendanceSummary.HADIR / totalLuring) * 100)
+      : 0);
+  const kehadiranNarasi =
+    student.kehadiran?.narasi ??
+    (hadirPct >= DEFAULT_REPORT_RUBRIC.kehadiran.target
+      ? DEFAULT_REPORT_RUBRIC.kehadiran.narasiTinggi
+      : DEFAULT_REPORT_RUBRIC.kehadiran.narasiRendah);
 
   const uasKognitif = student.penilaian?.uasLiterasi?.kognitifTotal;
   const uasAfektif = student.penilaian?.uasLiterasi?.afektifTotal;
@@ -585,6 +602,12 @@ export default function RaportContent({ student, semester, clean = false }: Prop
                 {student.attendanceSummary.ALFA}
               </td>
             </tr>
+            {asinkronusCount > 0 && (
+              <tr>
+                <td>Asinkronus</td>
+                <td style={{ textAlign: "center" }}>{asinkronusCount}</td>
+              </tr>
+            )}
           </tbody>
         </table>
 
@@ -592,14 +615,7 @@ export default function RaportContent({ student, semester, clean = false }: Prop
           <p>
             <strong>Catatan Presensi:</strong>
           </p>
-          <p>
-            {student.attendanceSummary.total > 0 &&
-            student.attendanceSummary.HADIR /
-              student.attendanceSummary.total >=
-              0.8
-              ? "Kehadiran sangat baik dan konsisten. Pertahankan kedisiplinan ini untuk hasil belajar yang maksimal."
-              : "Kehadiran perlu ditingkatkan. Pastikan untuk selalu hadir tepat waktu agar tidak tertinggal materi pembelajaran."}
-          </p>
+          <p>{kehadiranNarasi}</p>
         </div>
 
       </div>
