@@ -321,6 +321,17 @@
   letter-spacing: 0.5px;
 }
 
+.fieldHint {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #fff7ed;
+  border: 1px solid #fed7aa;
+  color: #7c2d12;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
 .input {
   width: 100%;
   padding: 10px 14px;

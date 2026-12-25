@@ -289,11 +289,11 @@ function FaseConfigEditor({
             </div>
             <div className={styles.summaryStats}>
               <div>
-                <span>Total Maks.</span>
+                <span>Total Maks. (Est.)</span>
                 <strong>{totalMax.toLocaleString("id-ID")}</strong>
               </div>
               <div>
-                <span>KBM</span>
+                <span>KBM (Est.)</span>
                 <strong>{kbmTotal.toLocaleString("id-ID")}</strong>
               </div>
               <div>
@@ -329,6 +329,9 @@ function FaseConfigEditor({
                   />
                 </div>
               </div>
+              <p className={styles.fieldHint}>
+                <strong>KBM Max / Komponen</strong> adalah estimasi default (contoh: 14 pertemuan × 100 = 1.400) yang hanya dipakai sebagai fallback jika siswa belum punya nilai KBM. Di rapor aktual, poin maksimal KBM otomatis mengikuti jumlah pertemuan KBM kelas yang terlaksana (pertemuan × 300).
+              </p>
             </div>
 
             <div className={styles.card}>
@@ -405,9 +408,9 @@ function FaseConfigEditor({
 
           <div className={styles.totalBox}>
             <div>
-              <span className={styles.totalLabel}>Total Poin Maksimal Rapor</span>
+              <span className={styles.totalLabel}>Total Poin Maksimal Rapor (Estimasi)</span>
               <p className={styles.totalDesc}>
-                KBM {kbmTotal.toLocaleString("id-ID")} + UAS {(kognitifTotal + afektifTotal + englishTotal).toLocaleString("id-ID")}
+                KBM {kbmTotal.toLocaleString("id-ID")} + UAS {(kognitifTotal + afektifTotal + englishTotal).toLocaleString("id-ID")} · Rapor aktual otomatis mengikuti jumlah pertemuan KBM yang terlaksana di tiap kelas.
               </p>
             </div>
             <span className={styles.totalValue}>{totalMax.toLocaleString("id-ID")}</span>
