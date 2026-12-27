@@ -69,11 +69,13 @@ export default function StudentModal({
   studentToEdit = null,
 }: StudentModalProps) {
   const [formData, setFormData] = useState<FormState>(EMPTY_FORM);
+  const [cleanupOldAttendance, setCleanupOldAttendance] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
     const timer = setTimeout(() => {
+      setCleanupOldAttendance(true);
       if (studentToEdit) {
         setFormData({
           name: studentToEdit.name || "",
@@ -111,6 +113,14 @@ export default function StudentModal({
       profil: { ...prev.profil, [key]: value },
     }));
 
+  const isMovingClass = Boolean(
+    studentToEdit &&
+      ((formData.region.trim().toLowerCase() !==
+        (studentToEdit.region || "").trim().toLowerCase()) ||
+        (formData.fase.trim().toLowerCase() !==
+          (studentToEdit.fase || "").trim().toLowerCase()))
+  );
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
@@ -127,6 +137,9 @@ export default function StudentModal({
       });
       payload.name = formData.name;
       payload.fase = formData.fase;
+      if (studentToEdit && isMovingClass) {
+        payload.cleanupOldScheduleAttendance = cleanupOldAttendance;
+      }
 
       const res = await fetch(url, {
         method: studentToEdit ? "PUT" : "POST",
@@ -243,6 +256,38 @@ export default function StudentModal({
             </Select>
           </Field>
         </Row>
+
+        {isMovingClass && studentToEdit && (
+          <div
+            style={{
+              marginBottom: "14px",
+              padding: "12px 14px",
+              borderRadius: "10px",
+              background: "#fff7ed",
+              border: "1px solid #fed7aa",
+              color: "#7c2d12",
+              fontSize: "13px",
+              lineHeight: 1.5,
+            }}
+          >
+            <div style={{ fontWeight: 700, marginBottom: "6px" }}>
+              Perpindahan kelas terdeteksi ({studentToEdit.region} · {studentToEdit.fase} →{" "}
+              {formData.region} · {formData.fase})
+            </div>
+            <label style={{ display: "flex", alignItems: "flex-start", gap: "8px", cursor: "pointer" }}>
+              <input
+                type="checkbox"
+                checked={cleanupOldAttendance}
+                onChange={(e) => setCleanupOldAttendance(e.target.checked)}
+                style={{ marginTop: "3px" }}
+              />
+              <span>
+                Hapus otomatis absensi <strong>ALFA</strong> sisa jadwal lama (semester aktif) agar
+                tanggal lokasi lama tidak ikut muncul di rapor. Presensi HADIR/IZIN/SAKIT tetap aman.
+              </span>
+            </label>
+          </div>
+        )}
 
         <Row>
           <Field label="Kelas" required>

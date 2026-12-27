@@ -18,6 +18,7 @@ import { Settings } from "@/models/Settings";
 import StudentPortfolio, { IStudentPortfolio } from "@/models/StudentPortfolio";
 import { getPortfolioExternalLink, getPortfolioPdfs, getPortfolioPhotos } from "@/lib/portfolioMedia";
 import { isHolidayMeeting } from "@/lib/schedule";
+import { sanitizeStudentAttendances } from "@/lib/attendanceSanitizer";
 import { Report } from "@/models/Report";
 import { MateriAjar } from "@/models/MateriAjar";
 import type { Types } from "mongoose";
@@ -64,6 +65,7 @@ interface INilaiOffline {
 interface IAttendance {
   _id: Types.ObjectId | string;
   studentId: Types.ObjectId | string;
+  scheduleId?: Types.ObjectId | string;
   week: number;
   semester: string;
   date: Date;
@@ -212,11 +214,15 @@ export async function aggregateReports(
   };
 
   return students.map((student): ReportPayload => {
+    const schedKey = `${(student.region || "").toLowerCase()}|${(student.fase || "").toLowerCase()}`;
+    const sched = scheduleMap.get(schedKey);
+
     const studentGrades = grades.filter(
       (g) => g.studentId.toString() === student._id.toString()
     );
-    const studentAttendance = attendance.filter(
-      (a) => a.studentId.toString() === student._id.toString()
+    const studentAttendance = sanitizeStudentAttendances(
+      attendance.filter((a) => a.studentId.toString() === student._id.toString()),
+      sched
     );
 
     const studentPortfolio: PortfolioItem[] = portfolio
@@ -326,8 +332,6 @@ export async function aggregateReports(
       );
     }
 
-    const schedKey = `${(student.region || "").toLowerCase()}|${(student.fase || "").toLowerCase()}`;
-    const sched = scheduleMap.get(schedKey);
     const holidayWeeks = new Set(
       (sched?.kbmDates || []).filter(isHolidayMeeting).map((k) => k.week)
     );
@@ -437,21 +441,19 @@ export async function aggregateReports(
     const hadirPct =
       totalLuring > 0 ? Math.round((attendanceSummary.HADIR / totalLuring) * 100) : 0;
 
-    const attendanceDays: AttendanceDay[] = studentAttendance
-      .sort((a, b) => (a.week || 0) - (b.week || 0))
-      .map((a) => {
-        const wk = a.week;
-        const wg = wk ? weeklyGradesMap[wk] : null;
-        return {
-          week: wk,
-          date: a.date instanceof Date ? a.date.toISOString() : String(a.date),
-          status: a.status,
-          notes: a.notes || undefined,
-          scoreConcept: wg?.scoreConcept,
-          scoreQuiz: wg?.scoreQuiz,
-          scoreAttitude: wg?.scoreAttitude,
-        };
-      });
+    const attendanceDays: AttendanceDay[] = studentAttendance.map((a) => {
+      const wk = a.week;
+      const wg = wk ? weeklyGradesMap[wk] : null;
+      return {
+        week: wk,
+        date: a.date instanceof Date ? a.date.toISOString() : String(a.date),
+        status: a.status,
+        notes: a.notes || undefined,
+        scoreConcept: wg?.scoreConcept,
+        scoreQuiz: wg?.scoreQuiz,
+        scoreAttitude: wg?.scoreAttitude,
+      };
+    });
 
     const totalKbmConcept = Math.round(
       weeklyGrades.reduce((a, t) => a + t.scoreConcept, 0)

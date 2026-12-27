@@ -3,13 +3,23 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import AdminFilterSelect from "@/components/admin/ui/AdminFilterSelect/AdminFilterSelect";
 import { useSearchParams } from "next/navigation";
-import { Download, FileArchive, FileText, RefreshCw, X } from "lucide-react";
+import { CheckCircle2, Download, FileArchive, FileText, RefreshCw, ShieldAlert, X } from "lucide-react";
 import RaportContent, { type RaportStudent } from "@/components/admin/Raport/RaportContent";
 import AdminPagination from "@/components/admin/ui/AdminPagination";
 import Spinner from "@/components/ui/Spinner/Spinner";
 import { useSemesterLabels } from "@/hooks/useSemesterLabels";
+import type { AnomalyType, HealthCheckSummary } from "@/lib/reportHealthCheck";
 import { formatFaseLabel, formatSemester } from "@/utils/formatters";
 import styles from "../grades/grades.module.css";
+
+const ANOMALY_TYPE_LABELS: Record<AnomalyType, string> = {
+  DUPLICATE_ATTENDANCE_WEEK: "Absensi Ganda",
+  MISMATCHED_ATTENDANCE_DATE: "Tanggal Beda Jadwal",
+  MISSING_UAS: "UAS Belum Lengkap",
+  HADIR_ZERO_GRADE: "Hadir Nilai 0",
+  ABSENT_WITH_GRADE: "Absen Ada Nilai",
+  ZERO_GRADE_NON_KBM: "Nilai 0 Non-KBM",
+};
 
 type GradeSummary = RaportStudent;
 type CachedRaportPdf = {
@@ -95,6 +105,11 @@ function RaportsContent() {
   const [previewPdfUrl, setPreviewPdfUrl] = useState<string | null>(null);
   const [previewPdfLoading, setPreviewPdfLoading] = useState(false);
   const [previewPdfError, setPreviewPdfError] = useState<string | null>(null);
+  const [healthModalOpen, setHealthModalOpen] = useState(false);
+  const [healthLoading, setHealthLoading] = useState(false);
+  const [healthError, setHealthError] = useState<string | null>(null);
+  const [healthSummary, setHealthSummary] = useState<HealthCheckSummary | null>(null);
+  const [healthTypeFilter, setHealthTypeFilter] = useState<"ALL" | AnomalyType>("ALL");
   const pdfCacheRef = useRef(new Map<string, CachedRaportPdf>());
   const pdfRequestsRef = useRef(new Map<string, Promise<CachedRaportPdf>>());
   const itemsPerPage = 12;
@@ -204,13 +219,13 @@ function RaportsContent() {
   }, [data, loading, openPreview, studentQuery]);
 
   useEffect(() => {
-    if (!previewStudent) return;
+    if (!previewStudent && !healthModalOpen) return;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
       document.body.style.overflow = previousOverflow;
     };
-  }, [previewStudent]);
+  }, [previewStudent, healthModalOpen]);
 
   useEffect(() => {
     if (!actionError) return;
@@ -335,6 +350,38 @@ function RaportsContent() {
     return colors[Math.abs(hash) % colors.length];
   };
 
+  const runHealthCheck = useCallback(async () => {
+    if (!selectedSemester) return;
+    setHealthModalOpen(true);
+    setHealthLoading(true);
+    setHealthError(null);
+    setHealthTypeFilter("ALL");
+    try {
+      const qs = new URLSearchParams({
+        semester: selectedSemester,
+        region: selectedRegion,
+        level: selectedLevel,
+      });
+      const res = await fetch(`/api/admin/grades/health-check?${qs.toString()}`, {
+        cache: "no-store",
+      });
+      const result = await res.json();
+      if (!res.ok) throw new Error(result.error || "Gagal memeriksa anomali data");
+      setHealthSummary(result.data as HealthCheckSummary);
+    } catch (err) {
+      setHealthError(err instanceof Error ? err.message : "Gagal memeriksa anomali data");
+      setHealthSummary(null);
+    } finally {
+      setHealthLoading(false);
+    }
+  }, [selectedLevel, selectedRegion, selectedSemester]);
+
+  const filteredHealthAnomalies = useMemo(() => {
+    if (!healthSummary) return [];
+    if (healthTypeFilter === "ALL") return healthSummary.anomalies;
+    return healthSummary.anomalies.filter((a) => a.type === healthTypeFilter);
+  }, [healthSummary, healthTypeFilter]);
+
   const handleDownloadRaport = useCallback(async (student: GradeSummary) => {
     if (!selectedSemester) return;
     setActionError(null);
@@ -424,6 +471,16 @@ function RaportsContent() {
         </div>
 
         <div className={styles.toolbarActions}>
+          <button
+            type="button"
+            className={styles.healthBtn}
+            onClick={runHealthCheck}
+            disabled={loading || !selectedSemester}
+            title="Cek anomali absensi dan nilai sebelum cetak rapor"
+          >
+            <ShieldAlert size={15} />
+            Cek Anomali
+          </button>
           <button
             type="button"
             className={styles.refreshBtn}
@@ -560,6 +617,167 @@ function RaportsContent() {
           itemsPerPage={itemsPerPage}
           onPageChange={setPage}
         />
+      )}
+
+      {healthModalOpen && (
+        <div
+          className={styles.previewOverlay}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="health-check-title"
+          onClick={() => setHealthModalOpen(false)}
+        >
+          <div
+            className={styles.healthModal}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className={styles.previewHeader}>
+              <div className={styles.previewTitleGroup}>
+                <h2 id="health-check-title" className={styles.previewTitle}>
+                  Cek Kesehatan Data Rapor
+                </h2>
+                <p className={styles.previewSubtitle}>
+                  {selectedRegion === "ALL" ? "Semua Lokasi" : selectedRegion} ·{" "}
+                  {selectedLevel === "ALL" ? "Semua Fase" : formatFaseLabel(selectedLevel)} ·{" "}
+                  {selectedSemesterLabel}
+                </p>
+              </div>
+              <div className={styles.previewActions}>
+                <button
+                  type="button"
+                  className={styles.refreshBtn}
+                  onClick={runHealthCheck}
+                  disabled={healthLoading}
+                >
+                  <RefreshCw size={14} />
+                  Cek Ulang
+                </button>
+                <button
+                  type="button"
+                  className={styles.previewCloseBtn}
+                  onClick={() => setHealthModalOpen(false)}
+                  aria-label="Tutup cek anomali"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+            </div>
+
+            <div className={styles.healthBody}>
+              {healthLoading ? (
+                <div className={styles.loading}>
+                  <Spinner />
+                  <p>Memeriksa presensi, jadwal, nilai KBM, dan UAS...</p>
+                </div>
+              ) : healthError ? (
+                <div className={styles.inlineError}>{healthError}</div>
+              ) : healthSummary ? (
+                <>
+                  {healthSummary.totalAnomalies === 0 ? (
+                    <div className={styles.healthCleanBanner}>
+                      <CheckCircle2 size={22} />
+                      <div>
+                        <strong>Semua data bersih!</strong>
+                        <p>
+                          0 anomali ditemukan dari {healthSummary.checkedStudents} siswa — rapor
+                          siap dicetak.
+                        </p>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      <div className={styles.healthFilterChips}>
+                        <button
+                          type="button"
+                          className={`${styles.healthChip} ${healthTypeFilter === "ALL" ? styles.healthChipActive : ""}`}
+                          onClick={() => setHealthTypeFilter("ALL")}
+                        >
+                          Semua ({healthSummary.totalAnomalies})
+                        </button>
+                        {(Object.keys(ANOMALY_TYPE_LABELS) as AnomalyType[])
+                          .filter((type) => healthSummary.byType[type] > 0)
+                          .map((type) => (
+                            <button
+                              key={type}
+                              type="button"
+                              className={`${styles.healthChip} ${healthTypeFilter === type ? styles.healthChipActive : ""}`}
+                              onClick={() => setHealthTypeFilter(type)}
+                            >
+                              {ANOMALY_TYPE_LABELS[type]} ({healthSummary.byType[type]})
+                            </button>
+                          ))}
+                      </div>
+
+                      <div className={styles.healthTableWrap}>
+                        <table className={styles.table}>
+                          <thead>
+                            <tr>
+                              <th>No. Induk</th>
+                              <th>Siswa</th>
+                              <th>Jenis Anomali</th>
+                              <th>Detail</th>
+                              <th>Aksi</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {filteredHealthAnomalies.map((item) => {
+                              const studentObj = data.find((s) => s._id === item.studentId);
+                              return (
+                                <tr key={item.id}>
+                                  <td style={{ fontWeight: 700, color: "var(--admin-muted)" }}>
+                                    {item.studentCode}
+                                  </td>
+                                  <td>
+                                    <div style={{ fontWeight: 700 }}>{item.studentName}</div>
+                                    <div style={{ fontSize: "12px", color: "var(--admin-muted)" }}>
+                                      {item.region} · {formatFaseLabel(item.fase)}
+                                    </div>
+                                  </td>
+                                  <td>
+                                    <span
+                                      className={`${styles.healthBadge} ${
+                                        item.severity === "HIGH"
+                                          ? styles.healthBadgeHigh
+                                          : item.severity === "MEDIUM"
+                                            ? styles.healthBadgeMedium
+                                            : styles.healthBadgeLow
+                                      }`}
+                                    >
+                                      {ANOMALY_TYPE_LABELS[item.type]}
+                                    </span>
+                                  </td>
+                                  <td style={{ whiteSpace: "normal", maxWidth: "360px", fontSize: "13px", lineHeight: 1.45 }}>
+                                    {item.detail}
+                                  </td>
+                                  <td>
+                                    {studentObj ? (
+                                      <button
+                                        type="button"
+                                        className={styles.raportBtn}
+                                        onClick={() => {
+                                          setHealthModalOpen(false);
+                                          openPreview(studentObj);
+                                        }}
+                                      >
+                                        <FileText size={14} /> Rapor
+                                      </button>
+                                    ) : (
+                                      <span style={{ color: "var(--admin-muted)", fontSize: "12px" }}>-</span>
+                                    )}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </>
+                  )}
+                </>
+              ) : null}
+            </div>
+          </div>
+        </div>
       )}
 
       {previewStudent && (

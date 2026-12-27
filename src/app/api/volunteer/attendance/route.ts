@@ -197,6 +197,16 @@ export const POST = withVolunteer(async (request, session) => {
       { status: 403 }
     );
   }
+  const todayKey = dateKey(new Date());
+  const meetingDateKey = dateKey(kbm.date);
+  if (meetingDateKey > todayKey) {
+    return NextResponse.json(
+      {
+        error: `Pertemuan pekan ${parsedWeek} (${meetingDateKey}) belum dimulai sehingga presensi belum dapat diisi`,
+      },
+      { status: 403 }
+    );
+  }
 
   const allowedStudents = await Student.find({
     region: { $regex: new RegExp(`^${escapeRegex(schedule.region.trim())}$`, "i") },

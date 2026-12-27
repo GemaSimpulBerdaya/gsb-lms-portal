@@ -22,6 +22,11 @@ import {
   ScheduleAssignmentError,
   volunteerWeekConflictMessage,
 } from "@/lib/scheduleAssignments";
+import {
+  parseUtcDateOnly,
+  ScheduleSyncError,
+  syncScheduleMeetingsData,
+} from "@/lib/scheduleSync";
 
 /**
  * Konversi Date jadi `YYYY-MM-DD` string TZ-safe (WIB / Asia/Jakarta).
@@ -160,9 +165,8 @@ function normalizeKbmDates(raw: unknown): KbmDateInput[] {
   const list: KbmDateInput[] = [];
   for (const item of raw as IncomingKbm[]) {
     if (!item || !item.date) continue;
-    const d = new Date(item.date);
-    if (isNaN(d.getTime())) continue;
-    d.setHours(0, 0, 0, 0);
+    const d = parseUtcDateOnly(item.date);
+    if (!d) continue;
     const petugas = Array.isArray(item.petugas)
       ? Array.from(
           new Set(
@@ -629,7 +633,21 @@ export const PUT = withAdmin(async (request) => {
         kbmDates.length > 0 ? computeActiveWeek(kbmDates) : 1;
     }
 
+    const existingSchedule = await Schedule.findById(id)
+      .select("region fase semester kbmDates")
+      .lean<{
+        region: string;
+        fase: string;
+        semester: string;
+        kbmDates?: { week: number; date: Date }[];
+      }>();
+
+    if (!existingSchedule) {
+      return NextResponse.json({ error: "Jadwal tidak ditemukan" }, { status: 404 });
+    }
+
     let schedule;
+    let syncResult = { movedAttendance: 0, dedupedAttendance: 0, movedGrades: 0 };
     const dbSession = await mongoose.startSession();
     try {
       await dbSession.withTransaction(async () => {
@@ -652,6 +670,15 @@ export const PUT = withAdmin(async (request) => {
               volunteerWeekConflictMessage(assignmentConflict)
             );
           }
+          syncResult = await syncScheduleMeetingsData({
+            scheduleId: id,
+            region: existingSchedule.region || scopedRegion,
+            fase: existingSchedule.fase || fase.toUpperCase(),
+            semester: existingSchedule.semester || sem,
+            oldMeetings: existingSchedule.kbmDates ?? [],
+            newMeetings: kbmDates,
+            session: dbSession,
+          });
         }
         schedule = await Schedule.findOneAndUpdate(
           { _id: id },
@@ -667,9 +694,9 @@ export const PUT = withAdmin(async (request) => {
       return NextResponse.json({ error: "Jadwal tidak ditemukan" }, { status: 404 });
     }
 
-    return NextResponse.json({ schedule });
+    return NextResponse.json({ schedule, sync: syncResult });
   } catch (err) {
-    if (err instanceof ScheduleAssignmentError) {
+    if (err instanceof ScheduleAssignmentError || err instanceof ScheduleSyncError) {
       return NextResponse.json({ error: err.message }, { status: err.status });
     }
     console.error("PUT /schedule error:", err);

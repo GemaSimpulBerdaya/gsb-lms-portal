@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import mongoose from "mongoose";
 import connectDB from "@/lib/mongodb";
 import { withAdmin } from "@/lib/apiAuth";
 import { Schedule } from "@/models/Schedule";
@@ -7,6 +8,11 @@ import {
   findSavedVolunteerWeekConflict,
   volunteerWeekConflictMessage,
 } from "@/lib/scheduleAssignments";
+import {
+  parseUtcDateOnly,
+  syncScheduleMeetingsData,
+  ScheduleSyncError,
+} from "@/lib/scheduleSync";
 
 export const PATCH = withAdmin(async (request) => {
   try {
@@ -20,14 +26,13 @@ export const PATCH = withAdmin(async (request) => {
       );
     }
 
-    const parsed = new Date(newDate);
-    if (isNaN(parsed.getTime())) {
+    const parsed = parseUtcDateOnly(newDate);
+    if (!parsed) {
       return NextResponse.json(
         { error: "Format tanggal tidak valid" },
         { status: 400 }
       );
     }
-    parsed.setHours(0, 0, 0, 0);
 
     await connectDB();
 
@@ -35,6 +40,11 @@ export const PATCH = withAdmin(async (request) => {
     if (!schedule) {
       return NextResponse.json({ error: "Jadwal tidak ditemukan" }, { status: 404 });
     }
+
+    const oldMeetings = schedule.kbmDates.map((k) => ({
+      week: k.week,
+      date: new Date(k.date),
+    }));
 
     const target = schedule.kbmDates.find((k) => k.week === week);
     if (!target) {
@@ -71,11 +81,37 @@ export const PATCH = withAdmin(async (request) => {
       );
     }
 
-    schedule.activeWeek = computeActiveWeek(schedule.kbmDates);
-    await schedule.save();
+    const newMeetings = schedule.kbmDates.map((k) => ({
+      week: k.week,
+      date: new Date(k.date),
+    }));
 
-    return NextResponse.json({ schedule: schedule.toObject() });
+    schedule.activeWeek = computeActiveWeek(schedule.kbmDates);
+
+    let syncResult = { movedAttendance: 0, dedupedAttendance: 0, movedGrades: 0 };
+    const dbSession = await mongoose.startSession();
+    try {
+      await dbSession.withTransaction(async () => {
+        await schedule.save({ session: dbSession });
+        syncResult = await syncScheduleMeetingsData({
+          scheduleId: schedule._id,
+          region: schedule.region,
+          fase: schedule.fase,
+          semester: schedule.semester,
+          oldMeetings,
+          newMeetings,
+          session: dbSession,
+        });
+      });
+    } finally {
+      await dbSession.endSession();
+    }
+
+    return NextResponse.json({ schedule: schedule.toObject(), sync: syncResult });
   } catch (err) {
+    if (err instanceof ScheduleSyncError) {
+      return NextResponse.json({ error: err.message }, { status: err.status });
+    }
     console.error("PATCH /api/admin/schedules/reschedule error:", err);
     return NextResponse.json(
       { error: "Internal Server Error" },

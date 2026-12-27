@@ -1,8 +1,14 @@
 import { NextResponse } from "next/server";
+import mongoose from "mongoose";
 import connectDB from "@/lib/mongodb";
 import { withVolunteer } from "@/lib/apiAuth";
 import { Schedule } from "@/models/Schedule";
 import { computeActiveWeek } from "@/lib/schedule";
+import {
+  parseUtcDateOnly,
+  syncScheduleMeetingsData,
+  ScheduleSyncError,
+} from "@/lib/scheduleSync";
 
 /**
  * PATCH /api/volunteer/schedule/reschedule
@@ -23,6 +29,7 @@ import { computeActiveWeek } from "@/lib/schedule";
  *   - originalDate diset kalau belum pernah ada (preserve tanggal
  *     awal pertama kali generate, biar bisa di-trace)
  *   - rescheduleReason & rescheduledAt selalu ditimpa
+ *   - Attendance & NilaiOffline yang terkait otomatis disinkronkan
  */
 export const PATCH = withVolunteer(async (request, session) => {
   try {
@@ -36,14 +43,13 @@ export const PATCH = withVolunteer(async (request, session) => {
       );
     }
 
-    const parsed = new Date(newDate);
-    if (isNaN(parsed.getTime())) {
+    const parsed = parseUtcDateOnly(newDate);
+    if (!parsed) {
       return NextResponse.json(
         { error: "Format tanggal tidak valid" },
         { status: 400 }
       );
     }
-    parsed.setHours(0, 0, 0, 0);
 
     await connectDB();
 
@@ -55,6 +61,11 @@ export const PATCH = withVolunteer(async (request, session) => {
     if (!schedule) {
       return NextResponse.json({ error: "Jadwal tidak ditemukan" }, { status: 404 });
     }
+
+    const oldMeetings = schedule.kbmDates.map((k) => ({
+      week: k.week,
+      date: new Date(k.date),
+    }));
 
     const target = schedule.kbmDates.find((k) => k.week === week);
     if (!target) {
@@ -83,11 +94,37 @@ export const PATCH = withVolunteer(async (request, session) => {
       k.week = i + 1;
     });
 
-    schedule.activeWeek = computeActiveWeek(schedule.kbmDates);
-    await schedule.save();
+    const newMeetings = schedule.kbmDates.map((k) => ({
+      week: k.week,
+      date: new Date(k.date),
+    }));
 
-    return NextResponse.json({ schedule: schedule.toObject() });
+    schedule.activeWeek = computeActiveWeek(schedule.kbmDates);
+
+    let syncResult = { movedAttendance: 0, dedupedAttendance: 0, movedGrades: 0 };
+    const dbSession = await mongoose.startSession();
+    try {
+      await dbSession.withTransaction(async () => {
+        await schedule.save({ session: dbSession });
+        syncResult = await syncScheduleMeetingsData({
+          scheduleId: schedule._id,
+          region: schedule.region,
+          fase: schedule.fase,
+          semester: schedule.semester,
+          oldMeetings,
+          newMeetings,
+          session: dbSession,
+        });
+      });
+    } finally {
+      await dbSession.endSession();
+    }
+
+    return NextResponse.json({ schedule: schedule.toObject(), sync: syncResult });
   } catch (err) {
+    if (err instanceof ScheduleSyncError) {
+      return NextResponse.json({ error: err.message }, { status: err.status });
+    }
     console.error("PATCH /schedule/reschedule error:", err);
     return NextResponse.json(
       { error: "Internal Server Error" },
